@@ -1,5 +1,12 @@
 # Log (en yeni üstte)
 
+## 2026-12-03 — Eval seti 50 göreve çıktı
+- `evals/checks.py`: puanlama ayrı modül; yeni kontroller (TR/EN sayı biçimi, JSON alanları, madde sayısı, kelime sınırı,
+  dil, ret/aşırı ret, araç zorunluluğu/yasağı, URL sayısı, tarih aritmetiği). Türkçe büyük/küçük harf (İ/ı) düzeltildi.
+- `evals/tasks/hard.jsonl`: 37 zor görev; çok turlu konuşma ve `read_document` fixture'ı (belge içi injection testi).
+- Golden testler 2 kontrol hatası yakaladı (İ harfi, fazla geniş kimlik regex'i) → düzeltildi. 67 unit test.
+- **Sonraki:** Spark'ta `make eval` ile baseline; en zayıf kategoriye göre iyileştirme.
+
 ## 2026-12-02 — Ollama native backend
 - `LLM_THINK=off` (/no_think) hız kazandırmadı (281s → 388s, aynı görevde 53s↔97s oynama).
 - Ollama `/api/chat`'e geçildi (LLM_BACKEND=auto): resmi `think` parametresi + yükleme/prompt/üretim süreleri.

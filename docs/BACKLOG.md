@@ -8,7 +8,10 @@
 
 ## P1
 - [ ] Streaming (SSE) `/v1/chat/completions` — Open WebUI vb. arayüzler için
-- [ ] Eval setini 50 göreve çıkar (Ahmet'in gerçek kullanım örnekleri: SAP, belge, Türkçe iş yazışması)
+- [x] Eval setini 50 göreve çıkar (2026-12-03)
+- [ ] Zor set baseline'ı al, en zayıf kategoriyi iyileştir
+- [ ] Ahmet'in gerçek kullanım kalıplarından görev ekle (gerçek veri olmadan)
+- [ ] `date_calc` aracı (tarih aritmetiği küçük modellerde zayıf)
 - [ ] `code_exec`: Docker sandbox (ağ kapalı, CPU/RAM/süre limitli, tek kullanımlık container)
 - [ ] Dosya araçları v1: PDF metin çıkarma, Excel/CSV okuma + pandas analizi
 - [ ] Trace log'u (JSONL) — her istek: adımlar, araçlar, süre, token

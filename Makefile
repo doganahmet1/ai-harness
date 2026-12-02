@@ -1,14 +1,16 @@
 # Komutlar kısa tutuldu: RemoteDesk üzerinden elle yazılabilsin.
 PY := .venv/bin/python
 
-.PHONY: help setup test check chat eval evalq fast bench last run env up
+.PHONY: help setup test check chat eval evalq fast hard hardq bench last run env up
 
 help:
 	@echo "make setup  - .venv kur, bağımlılıkları yükle (ilk sefer)"
 	@echo "make test   - unit testler (model gerekmez)"
 	@echo "make check  - model sunucusu bağlantı kontrolü"
 	@echo "make chat   - terminalde sohbet"
-	@echo "make eval   - tüm eval görevleri (gerçek model)"
+	@echo "make eval   - tüm eval (50 görev: core 13 + hard 37)"
+	@echo "make hard   - sadece zor set (37 görev)"
+	@echo "make hardq  - zor set, internetsiz (32 görev)"
 	@echo "make evalq  - internetsiz eval"
 	@echo "make fast   - internetsiz eval, düşünme kapalı (LLM_THINK=off)"
 	@echo "make last   - son eval'in başarısız görevleri ve cevapları"
@@ -38,6 +40,12 @@ eval:
 
 evalq:
 	$(PY) -m evals.run --no-web
+
+hard:
+	$(PY) -m evals.run --set hard
+
+hardq:
+	$(PY) -m evals.run --set hard --no-web
 
 fast:
 	LLM_THINK=off $(PY) -m evals.run --no-web

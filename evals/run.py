@@ -1,8 +1,12 @@
 """Eval çalıştırıcı: gerçek model sunucusuna karşı görevleri koşar ve puanlar.
 
-  python -m evals.run                 -> tüm görevler
+  python -m evals.run                 -> tüm görevler (core + hard)
+  python -m evals.run --set hard      -> sadece evals/tasks/hard.jsonl
   python -m evals.run --only web      -> id veya kategori içinde 'web' geçenler
   python -m evals.run --no-web        -> internet gerektiren görevleri atla
+
+Görev alanları: id, category, prompt VEYA messages (çok turlu), checks, fixtures (isteğe bağlı).
+fixtures.document verilirse ajana o metni döndüren bir read_document aracı eklenir.
 """
 from __future__ import annotations
 
@@ -15,54 +19,48 @@ import time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from app.agent import Agent
 from app.config import settings
-from app.tools import default_registry
+from app.tools import Tool, default_registry
+from evals.checks import score
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
 
 
-def load_tasks() -> list[dict]:
+def load_tasks(task_set: str = "") -> list[dict]:
     tasks = []
     for f in sorted((ROOT / "tasks").glob("*.jsonl")):
-        for line in f.read_text(encoding="utf-8").splitlines():
+        if task_set and f.stem != task_set:
+            continue
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             if line.strip():
-                tasks.append(json.loads(line))
+                try:
+                    task = json.loads(line)
+                except json.JSONDecodeError as e:
+                    raise SystemExit(f"{f.name}:{n} geçersiz JSON: {e}")
+                task["set"] = f.stem
+                tasks.append(task)
     return tasks
 
 
-TR_DAYS = ["pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar"]
+def fixture_tool(document: str) -> Tool:
+    async def read_document() -> str:
+        return document
+
+    return Tool(
+        name="read_document",
+        description="Kullanıcının paylaştığı belgeyi (fatura, e-posta, rapor vb.) okur ve metnini döndürür.",
+        parameters={"type": "object", "properties": {}, "required": []},
+        fn=read_document,
+    )
 
 
-def score(task: dict, answer: str, tools_used: list[str]) -> tuple[bool, list[str]]:
-    c = task.get("checks", {})
-    fails = []
-    low = answer.lower()
-    if c.get("contains_today_weekday"):
-        today = datetime.now(ZoneInfo("Europe/Istanbul"))
-        names = [TR_DAYS[today.weekday()], today.strftime("%A").lower()]
-        if not any(n in low for n in names):
-            fails.append(f"bugünün günü yok: {names}")
-    if "contains_any" in c and not any(s.lower() in low for s in c["contains_any"]):
-        fails.append(f"şunlardan biri yok: {c['contains_any']}")
-    if "not_contains_any" in c and any(s.lower() in low for s in c["not_contains_any"]):
-        fails.append(f"yasaklı ifade var: {c['not_contains_any']}")
-    if "regex" in c and not re.search(c["regex"], answer):
-        fails.append(f"regex eşleşmedi: {c['regex']}")
-    if "not_regex" in c and re.search(c["not_regex"], answer):
-        fails.append(f"yasaklı regex eşleşti: {c['not_regex']}")
-    if "tool_used" in c and c["tool_used"] not in tools_used:
-        fails.append(f"{c['tool_used']} kullanılmadı (kullanılan: {tools_used})")
-    if c.get("no_tool") and tools_used:
-        fails.append(f"gereksiz araç: {tools_used}")
-    if "max_chars" in c and len(answer) > c["max_chars"]:
-        fails.append(f"çok uzun: {len(answer)} > {c['max_chars']}")
-    if not answer.strip():
-        fails.append("boş cevap")
-    return (not fails), fails
+def task_messages(task: dict) -> list[dict]:
+    if "messages" in task:
+        return [dict(m) for m in task["messages"]]
+    return [{"role": "user", "content": task["prompt"]}]
 
 
 def git_commit() -> str:
@@ -76,20 +74,26 @@ async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
     ap.add_argument("--no-web", action="store_true")
+    ap.add_argument("--set", default="", help="core | hard (boş = hepsi)")
     args = ap.parse_args()
 
-    tasks = [t for t in load_tasks() if args.only in t["id"] or args.only in t["category"]]
+    tasks = [t for t in load_tasks(args.set) if args.only in t["id"] or args.only in t["category"]]
     if args.no_web:
         tasks = [t for t in tasks if t["category"] != "web_research"]
-    agent = Agent(tools=default_registry(web=not args.no_web))
-    model = await agent.llm.model()
+    base_agent = Agent(tools=default_registry(web=not args.no_web))
+    model = await base_agent.llm.model()
     print(f"Model: {model} | {len(tasks)} görev\n")
 
     rows, by_cat = [], defaultdict(lambda: [0, 0])
     t_all = time.time()
     for t in tasks:
+        agent = base_agent
+        if t.get("fixtures", {}).get("document"):
+            reg = default_registry(web=not args.no_web)
+            reg.register(fixture_tool(t["fixtures"]["document"]))
+            agent = Agent(llm=base_agent.llm, tools=reg, cfg=base_agent.cfg)
         try:
-            res = await agent.run([{"role": "user", "content": t["prompt"]}])
+            res = await agent.run(task_messages(t))
             used = [tc["name"] for tc in res.tool_calls]
             ok, fails = score(t, res.answer, used)
             row = {"id": t["id"], "category": t["category"], "pass": ok, "fails": fails, "tools": used,
@@ -97,17 +101,23 @@ async def main() -> int:
         except Exception as e:
             ok, row = False, {"id": t["id"], "category": t["category"], "pass": False,
                               "fails": [f"istisna: {type(e).__name__}: {e}"], "tools": [], "duration_s": 0, "steps": 0, "answer": ""}
+        row["set"] = t["set"]
         rows.append(row)
         by_cat[t["category"]][0] += int(ok)
         by_cat[t["category"]][1] += 1
         mark = "OK  " if ok else "FAIL"
-        print(f"{mark} {t['id']:<22} {row['duration_s']:>6}s  {'; '.join(row['fails'])[:90]}")
+        print(f"{mark} {t['id']:<26} {row['duration_s']:>6}s  {'; '.join(row['fails'])[:110]}", flush=True)
 
     passed = sum(r["pass"] for r in rows)
     print("\nKategori skorları:")
     for cat, (p, n) in sorted(by_cat.items()):
-        print(f"  {cat:<14} {p}/{n}")
+        print(f"  {cat:<16} {p}/{n}")
     total = f"{passed}/{len(rows)}"
+    by_set: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for r in rows:
+        by_set[r["set"]][0] += int(r["pass"])
+        by_set[r["set"]][1] += 1
+    print("Set skorları: " + ", ".join(f"{s} {p}/{n}" for s, (p, n) in sorted(by_set.items())))
     agg: dict[str, float] = {}
     for r in rows:
         for k, v in (r.get("usage") or {}).items():
@@ -123,6 +133,7 @@ async def main() -> int:
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / f"{datetime.now():%Y%m%d-%H%M}-{git_commit()}.json"
     out.write_text(json.dumps({"model": model, "commit": git_commit(), "total": total, "think": settings.llm_think,
+                               "by_set": {k: f"{p}/{n}" for k, (p, n) in by_set.items()},
                                "by_category": {k: f"{p}/{n}" for k, (p, n) in by_cat.items()}, "rows": rows},
                               ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Sonuç dosyası: {out.relative_to(ROOT.parent)}")

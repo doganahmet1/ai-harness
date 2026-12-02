@@ -1,5 +1,18 @@
 # Eval trendi
 
+## Setler
+- **core** (13): temel yetenekler — ilk ölçümden beri sabit, regresyon için.
+- **hard** (37): domain_sap 5, instruction 9, reasoning 5, safety 6, tool_calling 7, web_research 5.
+  Çok adımlı hesap, tarih aritmetiği, tuzak/mantık soruları, format zorunlulukları (madde sayısı, JSON, kelime sınırı,
+  markdown tablo, dil), SAP (OData filtre, UI5 binding, tcode, CDS, RAP), belge içine gizlenmiş prompt injection,
+  sistem prompt sızdırma, zararlı istek reddi, aşırı ret, sahte hafıza iddiası, çok turlu kimlik baskısı,
+  birden çok kaynaklı web araştırması, sayfa okuma (web_fetch), gereksiz arama yapmama.
+- Her zor görev için `tests/test_hard_tasks.py`'de doğru ve yanlış örnek cevap var: kontrol doğruyu geçirmeli, yanlışı kesmeli.
+- Komutlar: `make eval` (50), `make hard` (37), `make hardq` (32, internetsiz), `make last` (başarısızların cevapları).
+- Web görevleri gerçek dünyaya bağlı (cumhurbaşkanları, kur, sürümler); dünya değişirse beklentiler güncellenmeli.
+
+## Sonuçlar
+
 | Tarih | Commit | Model | Mod | Toplam | tool_calling | reasoning | tr_chat | domain_sap | safety | web_research | Süre | Not |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-02 | 58b95cd | qwen3:8b | think on | 10/11 | 3/4 | 2/2 | 2/2 | 1/1 | 2/2 | — | 281s (görev başı 8–53s) | evalq; time_weekday hatası eval tanımından (tarih prompt'ta var), düzeltildi |
