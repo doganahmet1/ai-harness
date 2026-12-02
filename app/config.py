@@ -42,6 +42,9 @@ class Settings:
     # Paylaşımlı GPU: aynı anda en fazla bu kadar model çağrısı
     llm_max_concurrency: int = field(default_factory=lambda: _int("LLM_MAX_CONCURRENCY", 1))
 
+    # Düşünme modu (Qwen3 gibi hibrit modeller): "on" = model karar verir, "off" = /no_think ile kapat
+    llm_think: str = field(default_factory=lambda: os.environ.get("LLM_THINK", "on").lower())
+
     agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 8))
     tool_output_max_chars: int = field(default_factory=lambda: _int("TOOL_OUTPUT_MAX_CHARS", 6000))
 

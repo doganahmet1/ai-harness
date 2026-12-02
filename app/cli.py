@@ -43,8 +43,13 @@ async def check() -> int:
         print(f"UYARI: {active} bellekte yüklü değil. İstek atmak onu yükler ve diğer modelleri bellekten atabilir.")
         print("Deneme isteği gönderilmedi. Yine de denemek için: .venv/bin/python -m app.cli --check --force")
         return 1
-    msg = await agent.llm.chat([{"role": "user", "content": "Sadece 'tamam' yaz."}], max_tokens=50)
-    print(f"Deneme cevabı: {msg.get('content', '')[:200]!r}")
+    t0 = asyncio.get_event_loop().time()
+    msg = await agent.llm.chat([{"role": "user", "content": "Sadece 'tamam' yaz."}], max_tokens=2000)
+    elapsed = asyncio.get_event_loop().time() - t0
+    from .llm import strip_thinking
+    print(f"Deneme cevabı: {strip_thinking(msg.get('content'))[:200]!r}  ({elapsed:.1f}s, LLM_THINK={settings.llm_think})")
+    if msg.get("reasoning") or msg.get("reasoning_content"):
+        print("  (model ayrıca düşünme çıktısı üretti)")
     return 0
 
 

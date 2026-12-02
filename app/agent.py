@@ -33,6 +33,8 @@ def render_system_prompt(cfg: Settings, tools: ToolRegistry, model_name: str) ->
     }
     for k, v in values.items():
         text = text.replace("{{" + k + "}}", v)
+    if cfg.llm_think == "off" and "qwen3" in model_name.lower():
+        text += "\n\n/no_think"  # Qwen3 hibrit modellerde düşünme bloğunu kapatır
     return text
 
 

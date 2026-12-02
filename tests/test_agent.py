@@ -152,3 +152,22 @@ def test_registry_missing_param():
     reg = default_registry(web=False)
     assert "eksik parametre" in run(reg.run("calculator", {}))
     assert run(reg.run("calculator", {"expression": "2+3", "fazla": 1})) == "2+3 = 5"
+
+
+def test_no_think_toggle():
+    from app.agent import render_system_prompt
+    reg = default_registry(web=False)
+    off = Settings(llm_think="off")
+    assert render_system_prompt(off, reg, "qwen3:8b").endswith("/no_think")
+    assert "/no_think" not in render_system_prompt(off, reg, "gpt-oss:120b")
+    assert "/no_think" not in render_system_prompt(Settings(llm_think="on"), reg, "qwen3:8b")
+
+
+def test_weekday_check():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from evals.run import TR_DAYS, score
+    day = TR_DAYS[datetime.now(ZoneInfo("Europe/Istanbul")).weekday()]
+    task = {"checks": {"contains_today_weekday": True}}
+    assert score(task, f"Bugün {day.capitalize()}.", [])[0]
+    assert not score(task, "Bilmiyorum.", [])[0]

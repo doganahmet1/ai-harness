@@ -1,7 +1,7 @@
 # Komutlar kısa tutuldu: RemoteDesk üzerinden elle yazılabilsin.
 PY := .venv/bin/python
 
-.PHONY: help setup test check chat eval evalq run env up
+.PHONY: help setup test check chat eval evalq fast run env up
 
 help:
 	@echo "make setup  - .venv kur, bağımlılıkları yükle (ilk sefer)"
@@ -9,7 +9,8 @@ help:
 	@echo "make check  - model sunucusu bağlantı kontrolü"
 	@echo "make chat   - terminalde sohbet"
 	@echo "make eval   - tüm eval görevleri (gerçek model)"
-	@echo "make evalq  - internetsiz eval (hızlı)"
+	@echo "make evalq  - internetsiz eval"
+	@echo "make fast   - internetsiz eval, düşünme kapalı (LLM_THINK=off)"
 	@echo "make run    - API'yi 127.0.0.1:8790'da başlat"
 	@echo "make env    - ortam özeti (GPU, bellek, portlar)"
 	@echo "make up     - git pull + setup + test"
@@ -35,6 +36,9 @@ eval:
 
 evalq:
 	$(PY) -m evals.run --no-web
+
+fast:
+	LLM_THINK=off $(PY) -m evals.run --no-web
 
 run:
 	@if ss -ltn | grep -q ":$${PORT:-8790} "; then echo "Port $${PORT:-8790} dolu, .env içinde PORT değiştir"; exit 1; fi

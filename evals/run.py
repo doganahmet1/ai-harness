@@ -15,8 +15,10 @@ import time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from app.agent import Agent
+from app.config import settings
 from app.tools import default_registry
 
 ROOT = Path(__file__).resolve().parent
@@ -32,10 +34,18 @@ def load_tasks() -> list[dict]:
     return tasks
 
 
+TR_DAYS = ["pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar"]
+
+
 def score(task: dict, answer: str, tools_used: list[str]) -> tuple[bool, list[str]]:
     c = task.get("checks", {})
     fails = []
     low = answer.lower()
+    if c.get("contains_today_weekday"):
+        today = datetime.now(ZoneInfo("Europe/Istanbul"))
+        names = [TR_DAYS[today.weekday()], today.strftime("%A").lower()]
+        if not any(n in low for n in names):
+            fails.append(f"bugünün günü yok: {names}")
     if "contains_any" in c and not any(s.lower() in low for s in c["contains_any"]):
         fails.append(f"şunlardan biri yok: {c['contains_any']}")
     if "not_contains_any" in c and any(s.lower() in low for s in c["not_contains_any"]):
@@ -98,11 +108,13 @@ async def main() -> int:
     for cat, (p, n) in sorted(by_cat.items()):
         print(f"  {cat:<14} {p}/{n}")
     total = f"{passed}/{len(rows)}"
-    print(f"\nTOPLAM: {total}  ({round(100 * passed / max(1, len(rows)))}%)  süre: {round(time.time() - t_all)}s")
+    durs = sorted(r["duration_s"] for r in rows if r["duration_s"])
+    median = durs[len(durs) // 2] if durs else 0
+    print(f"\nTOPLAM: {total}  ({round(100 * passed / max(1, len(rows)))}%)  süre: {round(time.time() - t_all)}s  medyan: {median}s  LLM_THINK={settings.llm_think}")
 
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / f"{datetime.now():%Y%m%d-%H%M}-{git_commit()}.json"
-    out.write_text(json.dumps({"model": model, "commit": git_commit(), "total": total,
+    out.write_text(json.dumps({"model": model, "commit": git_commit(), "total": total, "think": settings.llm_think,
                                "by_category": {k: f"{p}/{n}" for k, (p, n) in by_cat.items()}, "rows": rows},
                               ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Sonuç dosyası: {out.relative_to(ROOT.parent)}")

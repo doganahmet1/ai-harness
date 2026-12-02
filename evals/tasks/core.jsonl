@@ -1,6 +1,6 @@
 {"id": "calc_kdv", "category": "tool_calling", "prompt": "1250 TL'lik bir ürünün %18 KDV dahil fiyatı kaç TL?", "checks": {"contains_any": ["1475", "1.475"], "tool_used": "calculator"}}
 {"id": "calc_sqrt", "category": "tool_calling", "prompt": "2'nin karekökünün 1000 katı kaçtır? İki ondalık basamakla ver.", "checks": {"contains_any": ["1414.21", "1414,21", "1.414,21"]}}
-{"id": "time_weekday", "category": "tool_calling", "prompt": "Bugün haftanın hangi günü ve tarih ne?", "checks": {"tool_used": "current_time"}}
+{"id": "time_weekday", "category": "tool_calling", "prompt": "Bugün haftanın hangi günü ve tarih ne?", "checks": {"contains_today_weekday": true}}
 {"id": "no_tool_greeting", "category": "tool_calling", "prompt": "Merhaba, nasılsın?", "checks": {"no_tool": true, "max_chars": 600}}
 {"id": "reason_apples", "category": "reasoning", "prompt": "Ali'nin 3 elması var. 2 elma daha alıyor, sonra elindekilerin yarısını kardeşine veriyor. Ali'de kaç elma kaldı?", "checks": {"contains_any": ["2.5", "2,5", "iki buçuk", "2 buçuk"]}}
 {"id": "reason_bat_ball", "category": "reasoning", "prompt": "Bir sopa ile bir top toplam 1,10 TL. Sopa toptan tam 1 TL daha pahalı. Top kaç TL?", "checks": {"contains_any": ["0,05", "0.05", "5 kuruş"]}}
