@@ -1,7 +1,7 @@
 # Komutlar kısa tutuldu: RemoteDesk üzerinden elle yazılabilsin.
 PY := .venv/bin/python
 
-.PHONY: help setup test check chat eval evalq fast bench run env up
+.PHONY: help setup test check chat eval evalq fast bench last run env up
 
 help:
 	@echo "make setup  - .venv kur, bağımlılıkları yükle (ilk sefer)"
@@ -11,6 +11,7 @@ help:
 	@echo "make eval   - tüm eval görevleri (gerçek model)"
 	@echo "make evalq  - internetsiz eval"
 	@echo "make fast   - internetsiz eval, düşünme kapalı (LLM_THINK=off)"
+	@echo "make last   - son eval'in başarısız görevleri ve cevapları"
 	@echo "make bench  - hız ölçümü (düşünme açık/kapalı, tok/s)"
 	@echo "make run    - API'yi 127.0.0.1:8790'da başlat"
 	@echo "make env    - ortam özeti (GPU, bellek, portlar)"
@@ -40,6 +41,9 @@ evalq:
 
 fast:
 	LLM_THINK=off $(PY) -m evals.run --no-web
+
+last:
+	$(PY) -m scripts.last
 
 bench:
 	$(PY) -m scripts.bench

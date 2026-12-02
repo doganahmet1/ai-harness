@@ -16,6 +16,22 @@ from .llm import LLMClient, strip_thinking
 from .tools import ToolRegistry, default_registry
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
+# Güncel bilgi gerektiren soru işaretleri. Küçük modeller bunları ezberden cevaplamaya meyilli.
+RECENCY_RE = re.compile(
+    r"\b(güncel|en son|en yeni|son sürüm|sürüm|versiyon|şu an(?:ki)?|şimdiki|bu hafta|bu ay|bu yıl|"
+    r"fiyat|kur[uü]?|döviz|dolar|euro|borsa|hisse|faiz|enflasyon|hava durumu|haber|son dakika|"
+    r"başkan[ıi]?|bakan[ıi]?|ceo|genel müdür|latest|current|newest|version|price|news|weather|"
+    r"20[2-9]\d)\b",
+    re.IGNORECASE,
+)
+RECENCY_NOTE = ("\n\n[Sistem notu: Bu soru güncel olabilecek bilgi içeriyor. Ezberden cevaplama; "
+                "önce web_search ile ara, gerekirse web_fetch ile kaynağı aç ve cevapta kaynak bağlantısı ver.]")
+
+
+def needs_fresh_info(text: str) -> bool:
+    return bool(RECENCY_RE.search(text or ""))
+
+
 TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 
 
@@ -113,7 +129,11 @@ class Agent:
         t0 = time.time()
         model_name = await self.llm.model()
         convo: list[dict[str, Any]] = [{"role": "system", "content": render_system_prompt(self.cfg, self.tools, model_name)}]
-        convo += [m for m in messages if m.get("role") != "system"]
+        convo += [dict(m) for m in messages if m.get("role") != "system"]
+        # Son kullanıcı mesajı güncel bilgi istiyorsa ve web araçları varsa aramayı hatırlat (sadece bu çağrının kopyasında)
+        if self.cfg.recency_nudge and self.tools.get("web_search") and convo[-1].get("role") == "user" \
+                and needs_fresh_info(convo[-1].get("content") or ""):
+            convo[-1]["content"] = (convo[-1].get("content") or "") + RECENCY_NOTE
         result = AgentResult(answer="", steps=0)
         usage: dict[str, float] = {"prompt_tokens": 0, "completion_tokens": 0}
         schemas = self.tools.schemas() or None

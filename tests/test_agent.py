@@ -225,3 +225,21 @@ def test_think_default_sends_no_param():
     cfg = Settings(llm_base_url="http://ollama:11434/v1", llm_model="qwen3:8b", llm_think="default")
     run(LLMClient(cfg, transport=httpx.MockTransport(handler)).chat([{"role": "user", "content": "x"}]))
     assert "think" not in seen[0]
+
+
+def test_recency_nudge():
+    from app.agent import needs_fresh_info
+    for q in ("Python'un en güncel sürümü?", "Dolar kuru kaç?", "TCMB başkanı kim?", "latest Node version", "2026 enflasyon"):
+        assert needs_fresh_info(q), q
+    for q in ("Merhaba", "Bugün haftanın hangi günü?", "OData $expand ne işe yarar?", "Bir özür mesajı yaz"):
+        assert not needs_fresh_info(q), q
+
+
+def test_recency_nudge_only_with_web_tools_and_not_in_history():
+    llm, seen = fake_llm([{"role": "assistant", "content": "a"}, {"role": "assistant", "content": "b"}])
+    history = [{"role": "user", "content": "Dolar kuru kaç?"}]
+    run(Agent(llm=llm, tools=default_registry(web=True), cfg=llm.cfg).run(history))
+    assert "Sistem notu" in seen[0]["messages"][-1]["content"]
+    assert "Sistem notu" not in history[0]["content"]  # kullanıcının geçmişi değişmez
+    run(Agent(llm=llm, tools=default_registry(web=False), cfg=llm.cfg).run(history))
+    assert "Sistem notu" not in seen[1]["messages"][-1]["content"]

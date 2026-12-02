@@ -47,6 +47,9 @@ class Settings:
     # Düşünme: "on" | "off" | "default" (modelin varsayılanı). Ollama'da think parametresi, diğerlerinde Qwen3 /no_think
     llm_think: str = field(default_factory=lambda: os.environ.get("LLM_THINK", "off").lower())
 
+    # Güncel bilgi soran sorularda modele web aramasını hatırlat
+    recency_nudge: bool = field(default_factory=lambda: os.environ.get("RECENCY_NUDGE", "1") not in ("0", "false", "off"))
+
     agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 8))
     tool_output_max_chars: int = field(default_factory=lambda: _int("TOOL_OUTPUT_MAX_CHARS", 6000))
 
