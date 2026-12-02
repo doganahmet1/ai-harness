@@ -93,7 +93,7 @@ async def main() -> int:
             used = [tc["name"] for tc in res.tool_calls]
             ok, fails = score(t, res.answer, used)
             row = {"id": t["id"], "category": t["category"], "pass": ok, "fails": fails, "tools": used,
-                   "duration_s": res.duration_s, "steps": res.steps, "answer": res.answer[:1500]}
+                   "duration_s": res.duration_s, "steps": res.steps, "usage": res.usage, "answer": res.answer[:1500]}
         except Exception as e:
             ok, row = False, {"id": t["id"], "category": t["category"], "pass": False,
                               "fails": [f"istisna: {type(e).__name__}: {e}"], "tools": [], "duration_s": 0, "steps": 0, "answer": ""}
@@ -108,6 +108,14 @@ async def main() -> int:
     for cat, (p, n) in sorted(by_cat.items()):
         print(f"  {cat:<14} {p}/{n}")
     total = f"{passed}/{len(rows)}"
+    agg: dict[str, float] = {}
+    for r in rows:
+        for k, v in (r.get("usage") or {}).items():
+            agg[k] = agg.get(k, 0) + v
+    if agg.get("gen_s"):
+        print(f"Model süresi: yükleme {agg.get('load_s', 0):.0f}s, prompt işleme {agg.get('prompt_s', 0):.0f}s, "
+              f"üretim {agg['gen_s']:.0f}s; {agg.get('completion_tokens', 0):.0f} token @ "
+              f"{agg.get('completion_tokens', 0) / agg['gen_s']:.1f} tok/s")
     durs = sorted(r["duration_s"] for r in rows if r["duration_s"])
     median = durs[len(durs) // 2] if durs else 0
     print(f"\nTOPLAM: {total}  ({round(100 * passed / max(1, len(rows)))}%)  süre: {round(time.time() - t_all)}s  medyan: {median}s  LLM_THINK={settings.llm_think}")

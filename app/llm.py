@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+import uuid
 from typing import Any
 
 import httpx
@@ -83,6 +85,10 @@ class LLMClient:
         self._model = models[0]
         return self._model
 
+    def is_ollama(self) -> bool:
+        b = self.cfg.llm_backend
+        return b == "ollama" or (b == "auto" and ":11434" in self.cfg.llm_base_url)
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -90,25 +96,28 @@ class LLMClient:
         temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> dict[str, Any]:
-        """Tek bir model çağrısı. Dönen değer: choices[0].message (dict) + usage."""
-        payload: dict[str, Any] = {
-            "model": await self.model(),
-            "messages": messages,
-            "temperature": self.cfg.llm_temperature if temperature is None else temperature,
-            "stream": False,
-        }
+        """Tek model çağrısı. OpenAI biçiminde message döner; msg["_usage"] token + süre metrikleri."""
+        temp = self.cfg.llm_temperature if temperature is None else temperature
+        if self.is_ollama():
+            return await self._chat_ollama(messages, tools, temp, max_tokens)
+        return await self._chat_openai(messages, tools, temp, max_tokens)
+
+    async def _post(self, url: str, payload: dict[str, Any], base: str | None = None) -> httpx.Response:
+        async with self._sem:
+            async with self._client() as c:
+                try:
+                    return await c.post(url if base is None else base + url, json=payload)
+                except httpx.HTTPError as e:
+                    raise LLMError(f"Model sunucusuna ulaşılamadı: {type(e).__name__} {e}") from e
+
+    async def _chat_openai(self, messages, tools, temp, max_tokens) -> dict[str, Any]:
+        payload: dict[str, Any] = {"model": await self.model(), "messages": messages, "temperature": temp, "stream": False}
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
         if max_tokens:
             payload["max_tokens"] = max_tokens
-
-        async with self._sem:
-            async with self._client() as c:
-                try:
-                    r = await c.post("/chat/completions", json=payload)
-                except httpx.HTTPError as e:
-                    raise LLMError(f"Model sunucusuna ulaşılamadı: {e}") from e
+        r = await self._post("/chat/completions", payload)
         if r.status_code >= 400:
             raise LLMError(f"Model sunucusu {r.status_code}: {r.text[:500]}")
         data = r.json()
@@ -118,4 +127,68 @@ class LLMClient:
             raise LLMError(f"Beklenmeyen cevap: {str(data)[:500]}") from e
         msg.setdefault("content", "")
         msg["_usage"] = data.get("usage", {})
+        return msg
+
+    @staticmethod
+    def to_ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """OpenAI mesajlarını Ollama /api/chat biçimine çevirir (argümanlar dict, tool_name)."""
+        out = []
+        for m in messages:
+            n: dict[str, Any] = {"role": m["role"], "content": m.get("content") or ""}
+            if m.get("tool_calls"):
+                calls = []
+                for tc in m["tool_calls"]:
+                    fn = tc.get("function", {})
+                    args = fn.get("arguments")
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args) if args else {}
+                        except json.JSONDecodeError:
+                            args = {}
+                    calls.append({"function": {"name": fn.get("name", ""), "arguments": args or {}}})
+                n["tool_calls"] = calls
+            if m["role"] == "tool" and m.get("name"):
+                n["tool_name"] = m["name"]
+            if m.get("images"):
+                n["images"] = m["images"]
+            out.append(n)
+        return out
+
+    async def _chat_ollama(self, messages, tools, temp, max_tokens) -> dict[str, Any]:
+        root = self.cfg.llm_base_url.rstrip("/").removesuffix("/v1")
+        options: dict[str, Any] = {"temperature": temp}
+        if max_tokens:
+            options["num_predict"] = max_tokens
+        payload: dict[str, Any] = {"model": await self.model(), "messages": self.to_ollama_messages(messages),
+                                   "stream": False, "options": options}
+        if tools:
+            payload["tools"] = tools
+        if self.cfg.llm_think in ("on", "off"):
+            payload["think"] = self.cfg.llm_think == "on"
+        r = await self._post("/api/chat", payload, base=root)
+        if r.status_code == 400 and "think" in payload and "think" in r.text.lower():
+            payload.pop("think")  # model düşünmeyi desteklemiyor: parametresiz tekrar dene
+            r = await self._post("/api/chat", payload, base=root)
+        if r.status_code >= 400:
+            raise LLMError(f"Ollama {r.status_code}: {r.text[:500]}")
+        data = r.json()
+        src = data.get("message") or {}
+        msg: dict[str, Any] = {"role": "assistant", "content": src.get("content") or ""}
+        if src.get("thinking"):
+            msg["reasoning"] = src["thinking"]
+        if src.get("tool_calls"):
+            msg["tool_calls"] = [
+                {"id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                 "function": {"name": tc.get("function", {}).get("name", ""),
+                              "arguments": json.dumps(tc.get("function", {}).get("arguments") or {}, ensure_ascii=False)}}
+                for tc in src["tool_calls"]
+            ]
+        ns = 1e9
+        msg["_usage"] = {
+            "prompt_tokens": data.get("prompt_eval_count", 0) or 0,
+            "completion_tokens": data.get("eval_count", 0) or 0,
+            "load_s": round((data.get("load_duration", 0) or 0) / ns, 3),
+            "prompt_s": round((data.get("prompt_eval_duration", 0) or 0) / ns, 3),
+            "gen_s": round((data.get("eval_duration", 0) or 0) / ns, 3),
+        }
         return msg

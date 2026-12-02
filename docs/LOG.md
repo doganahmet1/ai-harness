@@ -1,5 +1,10 @@
 # Log (en yeni üstte)
 
+## 2026-12-02 — Ollama native backend
+- `LLM_THINK=off` (/no_think) hız kazandırmadı (281s → 388s, aynı görevde 53s↔97s oynama).
+- Ollama `/api/chat`'e geçildi (LLM_BACKEND=auto): resmi `think` parametresi + yükleme/prompt/üretim süreleri.
+- `make bench` eklendi; eval özeti artık tok/s ve süre dağılımını gösteriyor. System prompt'ta tarih Türkçe (gün adıyla).
+
 ## 2026-12-02 — Spark ilk çalıştırma
 - Spark'ta `make setup`/`make check` çalıştı. Ollama `localhost:11434`; modeller: gpt-oss:120b, qwen3-vl:32b/30b-a3b/8b-instruct, medai-qwen3, qwen3:8b, bge-m3.
 - Hata: otomatik seçim gpt-oss:120b'yi seçti (bellek riski). Düzeltildi: sadece yüklü model seçilir.

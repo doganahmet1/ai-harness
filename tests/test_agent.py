@@ -157,10 +157,13 @@ def test_registry_missing_param():
 def test_no_think_toggle():
     from app.agent import render_system_prompt
     reg = default_registry(web=False)
-    off = Settings(llm_think="off")
+    off = Settings(llm_think="off", llm_base_url="http://vllm:8000/v1")
     assert render_system_prompt(off, reg, "qwen3:8b").endswith("/no_think")
     assert "/no_think" not in render_system_prompt(off, reg, "gpt-oss:120b")
-    assert "/no_think" not in render_system_prompt(Settings(llm_think="on"), reg, "qwen3:8b")
+    assert "/no_think" not in render_system_prompt(Settings(llm_think="on", llm_base_url="http://vllm:8000/v1"), reg, "qwen3:8b")
+    # Ollama'da /no_think yerine think parametresi kullanılır
+    assert "/no_think" not in render_system_prompt(Settings(llm_think="off"), reg, "qwen3:8b")
+    assert "Çarşamba" in render_system_prompt(off, reg, "x") or "Current date: " in render_system_prompt(off, reg, "x")
 
 
 def test_weekday_check():
@@ -171,3 +174,54 @@ def test_weekday_check():
     task = {"checks": {"contains_today_weekday": True}}
     assert score(task, f"Bugün {day.capitalize()}.", [])[0]
     assert not score(task, "Bilmiyorum.", [])[0]
+
+
+def ollama_fake(replies: list[dict], reject_think: bool = False):
+    """Ollama /api/chat taklidi."""
+    seen: list[dict] = []
+    queue = list(replies)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [{"name": "qwen3:8b"}]})
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "qwen3:8b"}]})
+        body = json.loads(request.content)
+        seen.append(body)
+        if reject_think and "think" in body:
+            return httpx.Response(400, json={"error": "model does not support thinking"})
+        return httpx.Response(200, json={"message": queue.pop(0), "prompt_eval_count": 100, "eval_count": 20,
+                                         "load_duration": 0, "prompt_eval_duration": 5e8, "eval_duration": 1e9})
+
+    return handler, seen
+
+
+def test_ollama_native_tool_loop_and_metrics():
+    handler, seen = ollama_fake([
+        {"role": "assistant", "content": "", "thinking": "hesap lazım",
+         "tool_calls": [{"function": {"name": "calculator", "arguments": {"expression": "6*7"}}}]},
+        {"role": "assistant", "content": "42"},
+    ])
+    cfg = Settings(llm_base_url="http://ollama:11434/v1", llm_model="qwen3:8b", llm_think="off")
+    llm = LLMClient(cfg, transport=httpx.MockTransport(handler))
+    res = run(Agent(llm=llm, tools=default_registry(web=False), cfg=cfg).run([{"role": "user", "content": "6*7?"}]))
+    assert res.answer == "42" and res.tool_calls[0]["name"] == "calculator"
+    assert seen[0]["think"] is False and seen[0]["options"]["temperature"] == cfg.llm_temperature
+    second = seen[1]["messages"]
+    assert second[-2]["tool_calls"][0]["function"]["arguments"] == {"expression": "6*7"}  # dict, string değil
+    assert second[-1]["role"] == "tool" and second[-1]["tool_name"] == "calculator"
+    assert res.usage["completion_tokens"] == 40 and res.usage["gen_s"] == 2.0 and res.usage["prompt_s"] == 1.0
+
+
+def test_ollama_think_unsupported_retries_without_param():
+    handler, seen = ollama_fake([{"role": "assistant", "content": "tamam"}], reject_think=True)
+    cfg = Settings(llm_base_url="http://ollama:11434/v1", llm_model="qwen3-vl:8b-instruct", llm_think="on")
+    msg = run(LLMClient(cfg, transport=httpx.MockTransport(handler)).chat([{"role": "user", "content": "x"}]))
+    assert msg["content"] == "tamam" and "think" not in seen[-1]
+
+
+def test_think_default_sends_no_param():
+    handler, seen = ollama_fake([{"role": "assistant", "content": "ok"}])
+    cfg = Settings(llm_base_url="http://ollama:11434/v1", llm_model="qwen3:8b", llm_think="default")
+    run(LLMClient(cfg, transport=httpx.MockTransport(handler)).chat([{"role": "user", "content": "x"}]))
+    assert "think" not in seen[0]

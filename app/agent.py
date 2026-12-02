@@ -19,9 +19,22 @@ PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
 TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 
 
+TR_DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+TR_MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+
+
+def _is_ollama(cfg: Settings) -> bool:
+    return cfg.llm_backend == "ollama" or (cfg.llm_backend == "auto" and ":11434" in cfg.llm_base_url)
+
+
+def today_tr() -> str:
+    d = datetime.now(ZoneInfo("Europe/Istanbul"))
+    return f"{d.day} {TR_MONTHS[d.month - 1]} {d.year}, {TR_DAYS[d.weekday()]} ({d:%Y-%m-%d})"
+
+
 def render_system_prompt(cfg: Settings, tools: ToolRegistry, model_name: str) -> str:
     text = PROMPT_PATH.read_text(encoding="utf-8")
-    now = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %A")
+    now = today_tr()
     values = {
         "assistant_name": cfg.assistant_name,
         "organization": cfg.organization,
@@ -33,7 +46,7 @@ def render_system_prompt(cfg: Settings, tools: ToolRegistry, model_name: str) ->
     }
     for k, v in values.items():
         text = text.replace("{{" + k + "}}", v)
-    if cfg.llm_think == "off" and "qwen3" in model_name.lower():
+    if cfg.llm_think == "off" and "qwen3" in model_name.lower() and not _is_ollama(cfg):
         text += "\n\n/no_think"  # Qwen3 hibrit modellerde düşünme bloğunu kapatır
     return text
 
@@ -83,7 +96,7 @@ class AgentResult:
     steps: int
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     duration_s: float = 0.0
-    usage: dict[str, int] = field(default_factory=dict)
+    usage: dict[str, float] = field(default_factory=dict)
     stopped_reason: str = "final"
 
     def to_dict(self) -> dict[str, Any]:
@@ -102,14 +115,15 @@ class Agent:
         convo: list[dict[str, Any]] = [{"role": "system", "content": render_system_prompt(self.cfg, self.tools, model_name)}]
         convo += [m for m in messages if m.get("role") != "system"]
         result = AgentResult(answer="", steps=0)
-        usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        usage: dict[str, float] = {"prompt_tokens": 0, "completion_tokens": 0}
         schemas = self.tools.schemas() or None
 
         for step in range(1, self.cfg.agent_max_steps + 1):
             result.steps = step
             msg = await self.llm.chat(convo, tools=schemas)
-            for k in usage:
-                usage[k] += int(msg.get("_usage", {}).get(k, 0) or 0)
+            for k, v in (msg.get("_usage") or {}).items():
+                if isinstance(v, (int, float)):
+                    usage[k] = round(usage.get(k, 0) + v, 3)
             calls = extract_tool_calls(msg)
             if not calls:
                 result.answer = strip_thinking(msg.get("content"))
@@ -136,6 +150,9 @@ class Agent:
             result.stopped_reason = "max_steps"
             convo.append({"role": "user", "content": "Adım sınırına ulaşıldı. Şu ana kadar bulduklarınla en iyi cevabı ver; eksik kalanı açıkça belirt."})
             msg = await self.llm.chat(convo, tools=None)
+            for k, v in (msg.get("_usage") or {}).items():
+                if isinstance(v, (int, float)):
+                    usage[k] = round(usage.get(k, 0) + v, 3)
             result.answer = strip_thinking(msg.get("content"))
 
         result.usage = usage
