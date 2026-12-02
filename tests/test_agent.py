@@ -8,7 +8,7 @@ import httpx
 
 from app.agent import Agent, extract_tool_calls, wrap_tool_output
 from app.config import Settings
-from app.llm import LLMClient, strip_thinking
+from app.llm import LLMClient, LLMError, strip_thinking
 from app.tools import default_registry
 from app.tools.basic import safe_eval
 from app.tools.web import _is_public_url, _parse_ddg, html_to_text
@@ -33,6 +33,36 @@ def fake_llm(replies: list[dict]) -> tuple[LLMClient, list[dict]]:
 
 def run(coro):
     return asyncio.run(coro)
+
+
+def _ps_client(models: list[str], loaded: list[str] | None):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/ps":
+            if loaded is None:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"models": [{"name": m} for m in loaded]})
+        return httpx.Response(200, json={"data": [{"id": m} for m in models]})
+    return LLMClient(Settings(llm_base_url="http://ollama:11434/v1", llm_model=""), transport=httpx.MockTransport(handler))
+
+
+def test_model_selection_never_loads_new_model():
+    many = ["gpt-oss:120b", "qwen3-vl:30b-a3b-instruct", "bge-m3:latest"]
+    # Yüklü sohbet modeli varsa o seçilir (listedeki ilk model değil)
+    assert run(_ps_client(many, ["bge-m3:latest", "qwen3-vl:30b-a3b-instruct"]).model()) == "qwen3-vl:30b-a3b-instruct"
+    # Hiç yüklü sohbet modeli yoksa hata: otomatik yükleme yok
+    for loaded in ([], ["bge-m3:latest"]):
+        try:
+            run(_ps_client(many, loaded).model())
+            raise AssertionError("hata bekleniyordu")
+        except LLMError:
+            pass
+    # Ollama değilse ve birden çok model varsa açık seçim istenir
+    try:
+        run(_ps_client(many, None).model())
+        raise AssertionError("hata bekleniyordu")
+    except LLMError:
+        pass
+    assert run(_ps_client(["tek-model"], None).model()) == "tek-model"
 
 
 def test_safe_eval():

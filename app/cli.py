@@ -30,7 +30,19 @@ async def check() -> int:
         print("İpucu: .env içinde LLM_BASE_URL'yi ayarla (Ollama: http://localhost:11434/v1)")
         return 1
     print(f"Modeller: {models}")
-    print(f"Aktif model: {await agent.llm.model()}")
+    loaded = await agent.llm.loaded_models()
+    if loaded is not None:
+        print(f"Bellekte yüklü: {loaded}")
+    try:
+        active = await agent.llm.model()
+    except Exception as e:
+        print(f"HATA: {e}")
+        return 1
+    print(f"Aktif model: {active}")
+    if loaded is not None and active not in loaded and "--force" not in sys.argv:
+        print(f"UYARI: {active} bellekte yüklü değil. İstek atmak onu yükler ve diğer modelleri bellekten atabilir.")
+        print("Deneme isteği gönderilmedi. Yine de denemek için: .venv/bin/python -m app.cli --check --force")
+        return 1
     msg = await agent.llm.chat([{"role": "user", "content": "Sadece 'tamam' yaz."}], max_tokens=50)
     print(f"Deneme cevabı: {msg.get('content', '')[:200]!r}")
     return 0

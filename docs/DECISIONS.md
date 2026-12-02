@@ -1,5 +1,9 @@
 # Kararlar
 
+## 2026-12-02 — Otomatik model seçimi yeni model yüklemez
+- **Bağlam:** `LLM_MODEL` boşken listedeki ilk model (`gpt-oss:120b`, ~65 GB) seçildi; boş bellek ~47 GB. Yüklemek paylaşımlı modelleri bellekten atabilirdi.
+- **Karar:** Boşsa sadece Ollama `/api/ps`'te zaten yüklü sohbet modeli seçilir; yoksa hata. `make check`, bellekte olmayan modele `--force` olmadan istek atmaz.
+
 ## 2026-12-02 — Geliştirme Spark dışında, dağıtım git ile
 - **Bağlam:** Spark'ta Claude Code kullanımına izin yok. RemoteDesk uzun metni panodan yapıştırıyor ve pano gecikmeli; uzun komutlar yanlış metni çalıştırabiliyor.
 - **Karar:** Kod bulutta yazılıp test edilir, GitHub'a push edilir. Spark'ta yalnızca `git pull` ve kısa `make` hedefleri çalıştırılır.

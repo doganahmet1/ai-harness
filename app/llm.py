@@ -10,6 +10,7 @@ import httpx
 from .config import Settings, settings as default_settings
 
 THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+EMBED_HINTS = ("embed", "bge", "e5-", "minilm", "rerank")
 
 
 def strip_thinking(text: str | None) -> str:
@@ -48,12 +49,37 @@ class LLMClient:
             r.raise_for_status()
             return [m["id"] for m in r.json().get("data", [])]
 
+    async def loaded_models(self) -> list[str] | None:
+        """Ollama'da şu an bellekte yüklü modeller (/api/ps). Ollama değilse None."""
+        root = self.cfg.llm_base_url.rstrip("/").removesuffix("/v1")
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as c:
+                r = await c.get(f"{root}/api/ps")
+            if r.status_code != 200:
+                return None
+            return [m.get("name") or m.get("model") for m in r.json().get("models", [])]
+        except (httpx.HTTPError, ValueError):
+            return None
+
     async def model(self) -> str:
+        """Model seçimi. LLM_MODEL boşsa ASLA yeni model yüklemez:
+        paylaşımlı sunucuda büyük bir modeli yüklemek diğer servislerin modellerini bellekten atabilir."""
         if self._model:
             return self._model
+        loaded = await self.loaded_models()
+        if loaded is not None:
+            chat = [m for m in loaded if m and not any(k in m.lower() for k in EMBED_HINTS)]
+            if not chat:
+                raise LLMError(
+                    "LLM_MODEL boş ve Ollama'da bellekte yüklü sohbet modeli yok. "
+                    "Yeni model yüklememek için otomatik seçim yapılmadı; .env içinde LLM_MODEL ayarla."
+                )
+            self._model = chat[0]
+            return self._model
+        # Ollama dışı sunucu (vLLM vb.) genelde tek model sunar ve zaten yüklüdür
         models = await self.list_models()
-        if not models:
-            raise LLMError(f"{self.cfg.llm_base_url} üzerinde model bulunamadı")
+        if len(models) != 1:
+            raise LLMError(f"LLM_MODEL boş ve sunucuda {len(models)} model var; .env içinde LLM_MODEL ayarla.")
         self._model = models[0]
         return self._model
 
