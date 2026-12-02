@@ -1,0 +1,64 @@
+"""Terminalden hızlı deneme.
+
+  python -m app.cli                 -> etkileşimli sohbet (çıkmak için: q)
+  python -m app.cli "soru"          -> tek soru
+  python -m app.cli --check         -> model sunucusu bağlantı kontrolü
+"""
+from __future__ import annotations
+
+import asyncio
+import sys
+
+from .agent import Agent
+from .config import settings
+
+
+def _print_result(res) -> None:
+    for tc in res.tool_calls:
+        print(f"  [araç] {tc['name']}({tc['args']}) {tc['duration_s']}s")
+    print(f"\n{res.answer}\n")
+    print(f"  -- {res.steps} adım, {res.duration_s}s, token: {res.usage}, durum: {res.stopped_reason}")
+
+
+async def check() -> int:
+    agent = Agent()
+    print(f"LLM_BASE_URL = {settings.llm_base_url}")
+    try:
+        models = await agent.llm.list_models()
+    except Exception as e:
+        print(f"HATA: model sunucusuna ulaşılamadı: {e}")
+        print("İpucu: .env içinde LLM_BASE_URL'yi ayarla (Ollama: http://localhost:11434/v1)")
+        return 1
+    print(f"Modeller: {models}")
+    print(f"Aktif model: {await agent.llm.model()}")
+    msg = await agent.llm.chat([{"role": "user", "content": "Sadece 'tamam' yaz."}], max_tokens=50)
+    print(f"Deneme cevabı: {msg.get('content', '')[:200]!r}")
+    return 0
+
+
+async def main(argv: list[str]) -> int:
+    if argv and argv[0] == "--check":
+        return await check()
+    agent = Agent()
+    if argv:
+        _print_result(await agent.run([{"role": "user", "content": " ".join(argv)}]))
+        return 0
+    history: list[dict] = []
+    print(f"{settings.assistant_name} — çıkmak için q")
+    while True:
+        try:
+            q = input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        if q in ("q", "quit", "exit"):
+            return 0
+        if not q:
+            continue
+        history.append({"role": "user", "content": q})
+        res = await agent.run(history)
+        history.append({"role": "assistant", "content": res.answer})
+        _print_result(res)
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main(sys.argv[1:])))

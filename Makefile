@@ -1,0 +1,49 @@
+# Komutlar kısa tutuldu: RemoteDesk üzerinden elle yazılabilsin.
+PY := .venv/bin/python
+
+.PHONY: help setup test check chat eval evalq run env up
+
+help:
+	@echo "make setup  - .venv kur, bağımlılıkları yükle (ilk sefer)"
+	@echo "make test   - unit testler (model gerekmez)"
+	@echo "make check  - model sunucusu bağlantı kontrolü"
+	@echo "make chat   - terminalde sohbet"
+	@echo "make eval   - tüm eval görevleri (gerçek model)"
+	@echo "make evalq  - internetsiz eval (hızlı)"
+	@echo "make run    - API'yi 127.0.0.1:8790'da başlat"
+	@echo "make env    - ortam özeti (GPU, bellek, portlar)"
+	@echo "make up     - git pull + setup + test"
+
+setup:
+	test -d .venv || python3 -m venv .venv
+	$(PY) -m pip install -q --upgrade pip
+	$(PY) -m pip install -q -r requirements.txt
+	test -f .env || cp .env.example .env
+	@echo "kurulum tamam"
+
+test:
+	$(PY) -m pytest -q
+
+check:
+	$(PY) -m app.cli --check
+
+chat:
+	$(PY) -m app.cli
+
+eval:
+	$(PY) -m evals.run
+
+evalq:
+	$(PY) -m evals.run --no-web
+
+run:
+	@if ss -ltn | grep -q ":$${PORT:-8790} "; then echo "Port $${PORT:-8790} dolu, .env içinde PORT değiştir"; exit 1; fi
+	$(PY) -m uvicorn app.main:app --host $${HOST:-127.0.0.1} --port $${PORT:-8790}
+
+env:
+	@bash scripts/env.sh
+
+up:
+	git pull --ff-only
+	$(MAKE) setup
+	$(MAKE) test

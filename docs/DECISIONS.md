@@ -1,0 +1,15 @@
+# Kararlar
+
+## 2026-12-02 — Geliştirme Spark dışında, dağıtım git ile
+- **Bağlam:** Spark'ta Claude Code kullanımına izin yok. RemoteDesk uzun metni panodan yapıştırıyor ve pano gecikmeli; uzun komutlar yanlış metni çalıştırabiliyor.
+- **Karar:** Kod bulutta yazılıp test edilir, GitHub'a push edilir. Spark'ta yalnızca `git pull` ve kısa `make` hedefleri çalıştırılır.
+
+## 2026-12-02 — v0'da yeni model yok, mevcut Ollama modeli
+- **Bağlam:** Bellekte 47 GiB boş, swap dolmaya başlamış; sunucuda production servisleri var.
+- **Karar:** Harness OpenAI uyumlu API'ye bağlanır (Ollama varsayılan). Model `.env` ile değiştirilebilir; yeni model yükleme kararı eval sonuçlarına ve bellek durumuna göre Ahmet'le verilir.
+
+## 2026-12-02 — Minimal bağımlılık
+- **Karar:** fastapi, uvicorn, httpx, pytest. HTML ayrıştırma stdlib ile. aarch64'te derleme sorunu çıkaracak paketlerden kaçınılır.
+
+## 2026-12-02 — API sadece localhost, eşzamanlılık 1
+- **Karar:** `127.0.0.1:8790`. Paylaşımlı GPU'yu boğmamak için aynı anda tek model çağrısı (`LLM_MAX_CONCURRENCY=1`).

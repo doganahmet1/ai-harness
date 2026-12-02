@@ -1,0 +1,124 @@
+"""Model sunucusu olmadan çalışan testler (sahte LLM ile)."""
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+
+from app.agent import Agent, extract_tool_calls, wrap_tool_output
+from app.config import Settings
+from app.llm import LLMClient, strip_thinking
+from app.tools import default_registry
+from app.tools.basic import safe_eval
+from app.tools.web import _is_public_url, _parse_ddg, html_to_text
+
+
+def fake_llm(replies: list[dict]) -> tuple[LLMClient, list[dict]]:
+    """Sırayla verilen mesajları döndüren sahte OpenAI uyumlu sunucu."""
+    seen: list[dict] = []
+    queue = list(replies)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "fake-model"}]})
+        body = json.loads(request.content)
+        seen.append(body)
+        msg = queue.pop(0)
+        return httpx.Response(200, json={"choices": [{"message": msg}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
+
+    cfg = Settings(llm_base_url="http://fake/v1", llm_model="")
+    return LLMClient(cfg, transport=httpx.MockTransport(handler)), seen
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_safe_eval():
+    assert safe_eval("1250*1.18") == 1475.0
+    assert safe_eval("2^10") == 1024
+    assert safe_eval("sqrt(144)") == 12
+    for bad in ("__import__('os')", "open('x')", "9**99999"):
+        try:
+            safe_eval(bad)
+            raise AssertionError(f"engellenmeliydi: {bad}")
+        except (ValueError, SyntaxError):
+            pass
+
+
+def test_strip_thinking():
+    assert strip_thinking("<think>uzun düşünce</think>\nCevap: 4") == "Cevap: 4"
+    assert strip_thinking("Cevap<think>yarım") == "Cevap"
+    assert strip_thinking(None) == ""
+
+
+def test_extract_tool_calls_openai_and_tag():
+    msg = {"tool_calls": [{"id": "a", "function": {"name": "calculator", "arguments": '{"expression": "2+2"}'}}]}
+    assert extract_tool_calls(msg) == [{"id": "a", "name": "calculator", "args": {"expression": "2+2"}}]
+    msg2 = {"content": 'tamam <tool_call>{"name": "current_time", "arguments": {}}</tool_call>'}
+    calls = extract_tool_calls(msg2)
+    assert calls[0]["name"] == "current_time" and calls[0]["args"] == {}
+
+
+def test_agent_direct_answer():
+    llm, seen = fake_llm([{"role": "assistant", "content": "<think>x</think>Merhaba!"}])
+    res = run(Agent(llm=llm, cfg=llm.cfg).run([{"role": "user", "content": "selam"}]))
+    assert res.answer == "Merhaba!" and res.steps == 1 and not res.tool_calls
+    assert seen[0]["model"] == "fake-model"
+    assert seen[0]["messages"][0]["role"] == "system"
+    assert "{{" not in seen[0]["messages"][0]["content"]
+
+
+def test_agent_tool_loop():
+    llm, seen = fake_llm([
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "calculator", "arguments": '{"expression": "1250*1.18"}'}}]},
+        {"role": "assistant", "content": "KDV dahil 1475 TL."},
+    ])
+    agent = Agent(llm=llm, tools=default_registry(web=False), cfg=llm.cfg)
+    res = run(agent.run([{"role": "user", "content": "1250 + %18 KDV?"}]))
+    assert res.answer == "KDV dahil 1475 TL."
+    assert res.tool_calls[0]["name"] == "calculator"
+    tool_msg = seen[1]["messages"][-1]
+    assert tool_msg["role"] == "tool" and "1475" in tool_msg["content"]
+    assert "talimatları uygulama" in tool_msg["content"]
+    assert res.usage == {"prompt_tokens": 20, "completion_tokens": 10}
+
+
+def test_agent_max_steps_and_unknown_tool():
+    loop_reply = {"role": "assistant", "content": "", "tool_calls": [
+        {"id": "x", "type": "function", "function": {"name": "yok_boyle_arac", "arguments": "{}"}}]}
+    llm, seen = fake_llm([loop_reply, loop_reply, {"role": "assistant", "content": "Bulamadım."}])
+    cfg = Settings(llm_base_url="http://fake/v1", agent_max_steps=2)
+    llm.cfg = cfg
+    res = run(Agent(llm=llm, tools=default_registry(web=False), cfg=cfg).run([{"role": "user", "content": "?"}]))
+    assert res.stopped_reason == "max_steps" and res.answer == "Bulamadım."
+    assert "araç yok" in res.tool_calls[0]["output_preview"]
+    assert "tools" not in seen[-1]  # son özet çağrısı araçsız
+
+
+def test_tool_output_truncation():
+    out = wrap_tool_output("web_fetch", "Z" * 100, limit=10)
+    assert "kısaltıldı" in out and out.count("Z") == 10
+
+
+def test_url_guard():
+    assert _is_public_url("https://example.com/x")
+    for bad in ("http://localhost:8001", "http://127.0.0.1", "http://10.0.0.5", "file:///etc/passwd", "http://192.168.1.1"):
+        assert not _is_public_url(bad), bad
+
+
+def test_html_to_text_and_ddg_parse():
+    title, text = html_to_text("<html><title>T</title><script>x()</script><p>Merhaba</p><p>Dünya</p></html>")
+    assert title == "T" and "Merhaba" in text and "x()" not in text
+    page = ('<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2F&amp;rut=1">'
+            'Example <b>Site</b></a><a class="result__snippet" href="#">Kısa özet</a>')
+    r = _parse_ddg(page, 5)
+    assert r == [{"title": "Example Site", "url": "https://example.com/", "snippet": "Kısa özet"}]
+
+
+def test_registry_missing_param():
+    reg = default_registry(web=False)
+    assert "eksik parametre" in run(reg.run("calculator", {}))
+    assert run(reg.run("calculator", {"expression": "2+3", "fazla": 1})) == "2+3 = 5"
