@@ -1,5 +1,9 @@
 # Kararlar
 
+## 2026-12-02 — Düşünme varsayılan kapalı
+- **Ölçüm:** qwen3:8b, think on 281s / 10-11; think off (Ollama native) 59s / 11-11.
+- **Karar:** `LLM_THINK=off` varsayılan. Zor mantık/matematik için seçici açma, eval seti zorlaşınca değerlendirilecek.
+
 ## 2026-12-02 — Otomatik model seçimi yeni model yüklemez
 - **Bağlam:** `LLM_MODEL` boşken listedeki ilk model (`gpt-oss:120b`, ~65 GB) seçildi; boş bellek ~47 GB. Yüklemek paylaşımlı modelleri bellekten atabilirdi.
 - **Karar:** Boşsa sadece Ollama `/api/ps`'te zaten yüklü sohbet modeli seçilir; yoksa hata. `make check`, bellekte olmayan modele `--force` olmadan istek atmaz.

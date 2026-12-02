@@ -10,8 +10,11 @@
 - CLI (`make chat`, `make check`), eval çalıştırıcı + 13 görev (`make eval`, `make evalq`)
 - 10 unit test (`make test`)
 
+## Spark'ta doğrulandı
+- Ollama native backend, qwen3:8b, araç çağırma; internetsiz eval 11/11, 59s (think off)
+
 ## Spark'ta henüz doğrulanmadı
-- Ollama bağlantısı, gerçek modelle araç çağırma, web araçlarının internete çıkışı, baseline eval skoru
+- Web araçlarının internete çıkışı (`make eval`)
 
 ## Yok (sıradaki fazlar)
 Streaming, code_exec sandbox, dosya araçları (PDF/OCR/Excel), RAG, hafıza, skills/MCP, UI

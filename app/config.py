@@ -45,7 +45,7 @@ class Settings:
     # auto: adres :11434 ise Ollama'nın kendi API'si (/api/chat: think kontrolü + süre metrikleri), değilse OpenAI uyumlu
     llm_backend: str = field(default_factory=lambda: os.environ.get("LLM_BACKEND", "auto").lower())
     # Düşünme: "on" | "off" | "default" (modelin varsayılanı). Ollama'da think parametresi, diğerlerinde Qwen3 /no_think
-    llm_think: str = field(default_factory=lambda: os.environ.get("LLM_THINK", "default").lower())
+    llm_think: str = field(default_factory=lambda: os.environ.get("LLM_THINK", "off").lower())
 
     agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 8))
     tool_output_max_chars: int = field(default_factory=lambda: _int("TOOL_OUTPUT_MAX_CHARS", 6000))
