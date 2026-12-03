@@ -27,6 +27,8 @@ class ScriptedOllama:
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/ps":
             return httpx.Response(200, json={"models": [{"name": "qwen3:8b"}]})
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "qwen3:8b"}, {"id": "bge-m3:latest"}]})
         if request.url.path == "/api/embed":
             body = json.loads(request.content)
             return httpx.Response(200, json={"embeddings": [[1.0, 0.0] for _ in body["input"]]})

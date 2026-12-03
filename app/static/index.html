@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genel AI</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--side:#efeee9;--text:#1d1d1b;--muted:#6b6a65;--line:#dedcd5;--accent:#2f6f5e;--accent-2:#e8f1ee;--code:#f1f0ec;--err:#b3261e;--user:#e9e7e0}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1b1a;--panel:#232322;--side:#191918;--text:#ecebe6;--muted:#a3a29b;--line:#3a3936;--accent:#7cc4ad;--accent-2:#24332e;--code:#2c2c2a;--err:#f2b8b5;--user:#2e2d2a}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);display:flex}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:6px 10px}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+aside{width:280px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+aside header{padding:14px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
+aside header b{flex:1;font-size:16px}
+.tabs{display:flex;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:8px 4px;color:var(--muted);font-size:13px;white-space:nowrap}
+.tabs button.on{color:var(--text);box-shadow:inset 0 -2px var(--accent)}
+.pane{flex:1;overflow:auto;padding:8px}.pane.hidden{display:none}
+.item{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;gap:6px;align-items:center}
+.item:hover{background:var(--panel)}.item.on{background:var(--panel);box-shadow:inset 3px 0 var(--accent)}
+.item span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item .x{visibility:hidden;border:0;background:transparent;color:var(--muted);padding:0 4px}
+.item:hover .x{visibility:visible}.small{font-size:12px;color:var(--muted)}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+#chat{flex:1;overflow:auto;padding:24px 0}
+.msg{max-width:820px;margin:0 auto 18px;padding:0 20px}
+.msg.user .bubble{background:var(--user);border-radius:14px;padding:10px 14px;display:inline-block;max-width:100%;white-space:pre-wrap}
+.msg.user{text-align:right}.msg.user .bubble{text-align:left}
+.bubble pre{background:var(--code);padding:10px 12px;border-radius:8px;overflow:auto;font-size:13px}
+.bubble code{background:var(--code);padding:1px 4px;border-radius:4px;font-size:13px}.bubble pre code{padding:0;background:none}
+.bubble table{border-collapse:collapse;margin:8px 0;font-size:14px}.bubble td,.bubble th{border:1px solid var(--line);padding:4px 8px}
+.bubble th{background:var(--code)}.bubble a{color:var(--accent)}.bubble p{margin:6px 0}.bubble ul,.bubble ol{margin:6px 0;padding-left:22px}
+.bubble h1,.bubble h2,.bubble h3{margin:12px 0 6px;line-height:1.3}.bubble h1{font-size:20px}.bubble h2{font-size:18px}.bubble h3{font-size:16px}
+.steps{margin:6px 0;font-size:13px;color:var(--muted)}
+.step{border:1px solid var(--line);border-radius:8px;margin:4px 0;background:var(--panel)}
+.step summary{padding:5px 9px;cursor:pointer;list-style:none}.step summary::-webkit-details-marker{display:none}
+.step pre{margin:0;padding:8px 10px;border-top:1px solid var(--line);white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.step.err summary{color:var(--err)}
+.plan{border-left:3px solid var(--accent);padding:4px 10px;margin:6px 0;font-size:13px;background:var(--accent-2);border-radius:0 8px 8px 0}
+.files a{display:inline-block;margin:4px 6px 0 0;padding:4px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--text);font-size:13px;background:var(--panel)}
+.meta{font-size:12px;color:var(--muted);margin-top:4px}.error{color:var(--err)}
+.cursor::after{content:"▍";animation:blink 1s steps(2) infinite;color:var(--accent)}@keyframes blink{50%{opacity:0}}
+footer{border-top:1px solid var(--line);background:var(--bg);padding:12px 20px 16px}
+.composer{max-width:820px;margin:0 auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:8px}
+.composer textarea{width:100%;border:0;resize:none;background:transparent;color:var(--text);font:inherit;outline:none;max-height:240px;min-height:44px}
+.composer .row{display:flex;gap:8px;align-items:center}.composer .row .grow{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chip{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--accent-2)}
+.empty{max-width:640px;margin:12vh auto 0;text-align:center;color:var(--muted);padding:0 20px}
+.empty h1{color:var(--text);font-weight:600;font-size:26px}.suggest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
+.suggest button{font-size:13px}
+#keybox{display:none;padding:10px;border-bottom:1px solid var(--line)}#keybox input{width:100%;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+@media (max-width:760px){aside{position:fixed;inset:0 auto 0 0;z-index:5;transform:translateX(-100%);transition:.2s}aside.open{transform:none}#menu{display:inline-block!important}}
+#menu{display:none}
+</style>
+</head>
+<body>
+<aside id="side">
+  <header><b id="title">Genel AI</b><button class="primary" id="newbtn" title="Yeni sohbet">+ Yeni</button></header>
+  <div id="keybox"><div class="small">API anahtarı</div><input id="keyinput" type="password" placeholder="anahtar"><button id="keysave" style="margin-top:6px">Kaydet</button></div>
+  <div class="tabs"><button class="on" data-tab="sessions">Sohbetler</button><button data-tab="kb">Bilgi</button><button data-tab="memory">Hafıza</button></div>
+  <div class="pane" id="pane-sessions"></div>
+  <div class="pane hidden" id="pane-kb">
+    <label class="small">Belge ekle (PDF, Word, Excel, metin)</label><br>
+    <input type="file" id="kbfile"><button id="kbup" style="margin-top:6px">Yükle</button>
+    <div id="kblist" style="margin-top:10px"></div>
+  </div>
+  <div class="pane hidden" id="pane-memory"><div id="memlist"></div><button id="memclear" style="margin-top:8px">Tümünü sil</button></div>
+  <div class="small" style="padding:8px 14px;border-top:1px solid var(--line)" id="status">…</div>
+</aside>
+<main>
+  <div style="padding:8px 12px"><button id="menu">☰</button></div>
+  <div id="chat"></div>
+  <footer>
+    <div class="composer">
+      <div class="chips" id="chips"></div>
+      <textarea id="input" rows="1" placeholder="Bir şey sor, dosya ekle… (Enter gönder, Shift+Enter yeni satır)"></textarea>
+      <div class="row">
+        <input type="file" id="file" multiple hidden>
+        <button id="attach" title="Dosya ekle">Dosya ekle</button>
+        <span class="grow small" id="hint"></span>
+        <button id="stop" hidden>Durdur</button>
+        <button class="primary" id="send">Gönder</button>
+      </div>
+    </div>
+  </footer>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const store = { get(k){ try { return localStorage.getItem(k) } catch(e){ return null } },
+                set(k,v){ try { localStorage.setItem(k,v) } catch(e){} } };
+let KEY = store.get("ah_key") || "";
+let SID = null, busy = false, ctrl = null, ME = null;
+
+function headers(json=true){ const h = {}; if (json) h["Content-Type"]="application/json"; if (KEY) h["Authorization"]="Bearer "+KEY; return h; }
+async function api(path, opts={}){
+  const r = await fetch(path, {...opts, headers:{...headers(!(opts.body instanceof FormData)), ...(opts.headers||{})}});
+  if (r.status === 401){ $("#keybox").style.display="block"; throw new Error("API anahtarı gerekli"); }
+  if (!r.ok) throw new Error((await r.text()).slice(0,300));
+  return r.headers.get("content-type")?.includes("json") ? r.json() : r;
+}
+const esc = s => (s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fileUrl = p => `/api/sessions/${SID}/files/${encodeURIComponent(p).replace(/%2F/g,"/")}` + (KEY ? `?key=${encodeURIComponent(KEY)}` : "");
+const size = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : (n/1048576).toFixed(1)+" MB";
+
+/* ---------- küçük ve güvenli markdown ---------- */
+function inline(t){
+  return t.replace(/`([^`]+)`/g, (_,c)=>`<code>${c}</code>`)
+    .replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function md(src){
+  const out = []; const parts = (src||"").split(/```/);
+  parts.forEach((part,i) => {
+    if (i % 2){ const nl = part.indexOf("\n"); out.push(`<pre><code>${esc(nl>=0 ? part.slice(nl+1) : part)}</code></pre>`); return; }
+    const lines = esc(part).split("\n"); let list = null, para = [];
+    const flush = () => { if (para.length){ out.push(`<p>${inline(para.join("<br>"))}</p>`); para=[]; } if (list){ out.push(`</${list}>`); list=null; } };
+    for (let j=0;j<lines.length;j++){
+      const l = lines[j];
+      if (/^\s*\|.*\|\s*$/.test(l) && j+1<lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[j+1])){
+        flush(); const row = r => r.trim().replace(/^\||\|$/g,"").split("|").map(c=>inline(c.trim()));
+        let html = "<table><tr>"+row(l).map(c=>`<th>${c}</th>`).join("")+"</tr>"; j+=2;
+        while (j<lines.length && /^\s*\|.*\|\s*$/.test(lines[j])){ html += "<tr>"+row(lines[j]).map(c=>`<td>${c}</td>`).join("")+"</tr>"; j++; }
+        out.push(html+"</table>"); j--; continue;
+      }
+      let m;
+      if ((m = l.match(/^(#{1,3})\s+(.*)/))){ flush(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+      if ((m = l.match(/^\s*[-*•]\s+(.*)/)) || (m = l.match(/^\s*\d+[.)]\s+(.*)/))){
+        const type = /^\s*\d/.test(l) ? "ol" : "ul";
+        if (para.length){ out.push(`<p>${inline(para.join("<br>"))}</p>`); para=[]; }
+        if (list !== type){ if (list) out.push(`</${list}>`); out.push(`<${type}>`); list = type; }
+        out.push(`<li>${inline(m[1])}</li>`); continue;
+      }
+      if (!l.trim()){ flush(); continue; }
+      if (list){ out.push(`</${list}>`); list=null; }
+      para.push(l);
+    }
+    flush();
+  });
+  return out.join("");
+}
+
+/* ---------- oturumlar ---------- */
+async function loadSessions(){
+  const list = await api("/api/sessions");
+  $("#pane-sessions").innerHTML = list.length ? "" : '<div class="small" style="padding:8px">Henüz sohbet yok</div>';
+  for (const s of list){
+    const d = document.createElement("div"); d.className = "item" + (s.id===SID?" on":"");
+    d.innerHTML = `<span>${esc(s.title||"Yeni sohbet")}</span><button class="x" title="Sil">✕</button>`;
+    d.onclick = () => openSession(s.id);
+    d.querySelector(".x").onclick = async e => { e.stopPropagation(); if (!confirm("Bu sohbet silinsin mi?")) return;
+      await api(`/api/sessions/${s.id}`, {method:"DELETE"}); if (SID===s.id){ SID=null; renderEmpty(); } loadSessions(); };
+    $("#pane-sessions").appendChild(d);
+  }
+}
+async function openSession(id){
+  SID = id; const s = await api(`/api/sessions/${id}`);
+  $("#chat").innerHTML = "";
+  for (const m of s.messages){
+    if (m.role === "user") addUser(m.content);
+    else { const b = addAssistant(); b.body.innerHTML = md(m.content); renderFiles(b, m.meta?.files||[]);
+      if (m.meta?.tools?.length) b.steps.innerHTML = `<div class="small">${m.meta.tools.length} araç adımı: ${[...new Set(m.meta.tools.map(t=>t.name))].join(", ")}</div>`;
+      meta(b, m.meta); }
+  }
+  renderChips(s.files); loadSessions(); scroll(); $("#side").classList.remove("open");
+}
+async function ensureSession(){ if (!SID){ const s = await api("/api/sessions", {method:"POST", body:"{}"}); SID = s.id; } return SID; }
+
+/* ---------- mesaj görünümü ---------- */
+function scroll(){ const c = $("#chat"); c.scrollTop = c.scrollHeight; }
+function addUser(text){
+  const d = document.createElement("div"); d.className = "msg user"; d.innerHTML = `<div class="bubble">${esc(text)}</div>`;
+  $("#chat").appendChild(d); scroll();
+}
+function addAssistant(){
+  const d = document.createElement("div"); d.className = "msg";
+  d.innerHTML = '<div class="steps"></div><div class="bubble"></div><div class="files"></div><div class="meta"></div>';
+  $("#chat").appendChild(d);
+  return {el:d, steps:d.querySelector(".steps"), body:d.querySelector(".bubble"), files:d.querySelector(".files"), meta:d.querySelector(".meta")};
+}
+function renderFiles(b, files){ b.files.innerHTML = files.map(f => `<a href="${fileUrl(f.path)}" download>⬇ ${esc(f.path)} <span class="small">${size(f.size||0)}</span></a>`).join(""); }
+function meta(b, m){ if (!m) return; const u = m.usage||{}; const parts = [];
+  if (m.duration_s) parts.push(`${m.duration_s} sn`); if (m.steps) parts.push(`${m.steps} adım`);
+  if (u.completion_tokens) parts.push(`${Math.round(u.completion_tokens)} token`); b.meta.textContent = parts.join(" · "); }
+const TOOL_LABEL = {web_search:"Web'de arıyor",web_fetch:"Sayfa okuyor",run_python:"Kod çalıştırıyor",read_file:"Dosya okuyor",
+  write_file:"Dosya yazıyor",list_files:"Dosyalara bakıyor",calculator:"Hesaplıyor",kb_search:"Bilgi bankasında arıyor",
+  remember:"Hafızaya kaydediyor",recall:"Hafızaya bakıyor",forget:"Hafızadan siliyor",load_skill:"Talimat yüklüyor",
+  update_plan:"Planı güncelliyor",analyze_image:"Görseli inceliyor",current_time:"Saate bakıyor",kb_add_file:"Bilgi bankasına ekliyor"};
+function argPreview(name, a){ if (!a) return ""; const v = a.query || a.url || a.path || a.expression || a.name || a.text || "";
+  return v ? ": " + esc(String(v).slice(0,90)) : (name==="run_python" && a.code ? ": " + esc(a.code.split("\n").find(l=>l.trim())?.slice(0,80)||"") : ""); }
+
+/* ---------- gönderme (SSE) ---------- */
+async function send(text){
+  if (busy || !text.trim()) return;
+  busy = true; $("#send").disabled = true; $("#stop").hidden = false;
+  try { await ensureSession(); } catch(e){ busy=false; $("#send").disabled=false; $("#stop").hidden=true; alert(e.message); return; }
+  addUser(text); const b = addAssistant(); b.body.classList.add("cursor");
+  let answer = "", steps = {}, files = [];
+  ctrl = new AbortController();
+  try {
+    const r = await fetch(`/api/sessions/${SID}/chat`, {method:"POST", headers:headers(), body:JSON.stringify({message:text}), signal:ctrl.signal});
+    if (r.status === 401){ $("#keybox").style.display="block"; throw new Error("API anahtarı gerekli"); }
+    if (!r.ok) throw new Error(await r.text());
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true){
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let i; while ((i = buf.indexOf("\n\n")) >= 0){
+        const raw = buf.slice(0,i).trim(); buf = buf.slice(i+2);
+        if (!raw.startsWith("data:")) continue; const data = raw.slice(5).trim(); if (data === "[DONE]") continue;
+        const ev = JSON.parse(data);
+        if (ev.type === "token"){ answer += ev.text; b.body.innerHTML = md(answer); scroll(); }
+        else if (ev.type === "tool_call"){
+          if (answer.trim()){ answer = ""; b.body.innerHTML = ""; }
+          const s = document.createElement("details"); s.className = "step";
+          s.innerHTML = `<summary>⋯ ${TOOL_LABEL[ev.name]||ev.name}${argPreview(ev.name, ev.args)}</summary><pre>${esc(JSON.stringify(ev.args,null,2))}</pre>`;
+          b.steps.appendChild(s); steps[ev.id] = s; scroll();
+        }
+        else if (ev.type === "tool_result"){ const s = steps[ev.id]; if (s){
+            s.querySelector("summary").innerHTML = s.querySelector("summary").innerHTML.replace("⋯", ev.error ? "✕" : "✓") + ` <span class="small">${ev.duration_s} sn</span>`;
+            if (ev.error) s.classList.add("err"); s.querySelector("pre").textContent += "\n\n→ " + ev.output_preview; } }
+        else if (ev.type === "plan"){ let p = b.steps.querySelector(".plan"); if (!p){ p = document.createElement("div"); p.className="plan"; b.steps.prepend(p); }
+          p.innerHTML = "<b>Plan</b><br>" + ev.items.map(it => `${it.status==="done"?"☑":it.status==="in_progress"?"▶":"☐"} ${esc(it.text)}`).join("<br>"); }
+        else if (ev.type === "file"){ files = files.filter(f => f.path !== ev.path).concat([{path:ev.path, size:ev.size}]); renderFiles(b, files); }
+        else if (ev.type === "compacted"){ b.steps.insertAdjacentHTML("beforeend", `<div class="small">Uzun konuşma özetlendi (${ev.removed} eski mesaj).</div>`); }
+        else if (ev.type === "final"){ b.body.innerHTML = md(ev.answer || answer || "(boş cevap)"); if (ev.files) { files = ev.files; renderFiles(b, files); } meta(b, ev); }
+        else if (ev.type === "error"){ b.body.innerHTML = `<span class="error">Hata: ${esc(ev.message)}</span>`; }
+      }
+    }
+  } catch(e){
+    if (e.name === "AbortError") b.body.insertAdjacentHTML("beforeend", '<div class="small">(durduruldu)</div>');
+    else b.body.innerHTML = `<span class="error">Hata: ${esc(e.message)}</span>`;
+  } finally {
+    b.body.classList.remove("cursor"); busy = false; ctrl = null; $("#send").disabled = false; $("#stop").hidden = true;
+    loadSessions(); refreshFiles();
+  }
+}
+
+/* ---------- dosyalar ---------- */
+function renderChips(files){ $("#chips").innerHTML = (files||[]).map(f => `<span class="chip" title="${size(f.size)}">${esc(f.path)}</span>`).join(""); }
+async function refreshFiles(){ if (SID) renderChips(await api(`/api/sessions/${SID}/files`)); }
+async function upload(fileList){
+  await ensureSession(); const fd = new FormData(); for (const f of fileList) fd.append("files", f);
+  $("#hint").textContent = "Yükleniyor…";
+  try { const r = await api(`/api/sessions/${SID}/files`, {method:"POST", body:fd}); renderChips(r.files);
+    $("#hint").textContent = `${r.saved.length} dosya eklendi`; loadSessions(); }
+  catch(e){ $("#hint").textContent = "Yükleme hatası: " + e.message; }
+}
+
+/* ---------- bilgi bankası / hafıza ---------- */
+async function loadKB(){ try { const docs = await api("/api/kb/docs");
+  $("#kblist").innerHTML = docs.length ? docs.map(d => `<div class="item"><span title="${esc(d.source)}">${esc(d.title)} <span class="small">(${d.n_chunks} parça)</span></span><button class="x" data-id="${d.id}">✕</button></div>`).join("") : '<div class="small">Boş</div>';
+  $("#kblist").querySelectorAll(".x").forEach(x => x.onclick = async () => { if (confirm("Belge silinsin mi?")){ await api(`/api/kb/docs/${x.dataset.id}`, {method:"DELETE"}); loadKB(); } });
+} catch(e){ $("#kblist").innerHTML = `<div class="small">${esc(e.message)}</div>`; } }
+async function loadMemory(){ const m = await api("/api/memory");
+  $("#memlist").innerHTML = m.length ? m.map(x => `<div class="item"><span title="${esc(x.text)}">${esc(x.text)}</span><button class="x" data-id="${x.id}">✕</button></div>`).join("") : '<div class="small">Kayıtlı bilgi yok. Sohbette "bunu hatırla" diyebilirsin.</div>';
+  $("#memlist").querySelectorAll(".x").forEach(x => x.onclick = async () => { await api(`/api/memory/${x.dataset.id}`, {method:"DELETE"}); loadMemory(); });
+}
+
+function renderEmpty(){
+  $("#chat").innerHTML = `<div class="empty"><h1>${esc(ME?.assistant_name || "Genel AI")}</h1>
+  <div>Soru sor, dosya yükle (PDF, Excel, Word, görsel), analiz ve rapor iste.</div>
+  <div class="suggest">${["Bu Excel dosyasını analiz et ve grafik çiz","Güncel Euro kuru nedir? Kaynak ver",
+     "SAP OData'da $expand ve $select örneği ver","Tedarikçiye gecikme için resmi bir e-posta yaz"].map(s=>`<button>${esc(s)}</button>`).join("")}</div></div>`;
+  $("#chat").querySelectorAll(".suggest button").forEach(btn => btn.onclick = () => { $("#input").value = btn.textContent; $("#input").focus(); });
+  renderChips([]);
+}
+
+/* ---------- olaylar ---------- */
+$("#send").onclick = () => { const t = $("#input").value; $("#input").value = ""; autosize(); send(t); };
+$("#input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); $("#send").click(); } });
+function autosize(){ const t = $("#input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 240) + "px"; }
+$("#input").addEventListener("input", autosize);
+$("#stop").onclick = () => ctrl && ctrl.abort();
+$("#attach").onclick = () => $("#file").click();
+$("#file").onchange = e => { if (e.target.files.length) upload(e.target.files); e.target.value = ""; };
+$("#newbtn").onclick = () => { SID = null; renderEmpty(); loadSessions(); $("#input").focus(); };
+$("#menu").onclick = () => $("#side").classList.toggle("open");
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length) upload(e.dataTransfer.files); });
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("hidden", p.id !== "pane-" + b.dataset.tab));
+  if (b.dataset.tab === "kb") loadKB(); if (b.dataset.tab === "memory") loadMemory();
+});
+$("#kbup").onclick = async () => { const f = $("#kbfile").files[0]; if (!f) return; const fd = new FormData(); fd.append("file", f);
+  $("#kbup").disabled = true; try { await api("/api/kb/docs", {method:"POST", body:fd}); $("#kbfile").value=""; loadKB(); } catch(e){ alert(e.message); } $("#kbup").disabled = false; };
+$("#memclear").onclick = async () => { if (confirm("Tüm hafıza silinsin mi?")){ await api("/api/memory", {method:"DELETE"}); loadMemory(); } };
+$("#keysave").onclick = () => { KEY = $("#keyinput").value.trim(); store.set("ah_key", KEY); $("#keybox").style.display="none"; init(); };
+
+async function init(){
+  try {
+    ME = await api("/api/me"); $("#title").textContent = ME.assistant_name; document.title = ME.assistant_name;
+    renderEmpty(); await loadSessions();
+    const h = await api("/health"); $("#status").textContent = h.status === "ok"
+      ? `Model: ${h.active_model} · ${h.tools.length} araç` : `Model sunucusu sorunlu: ${h.error||""}`;
+  } catch(e){ $("#status").textContent = e.message; }
+}
+init();
+</script>
+</body>
+</html>
