@@ -1,20 +1,25 @@
 # Durum
 
-**Sürüm:** v0.1 — Aktif faz: **F1 Çekirdek / F2 Eval / F3 Agent loop (temel)**
+**Dal:** `feat/full-harness` (v0.2) — `main` v0.1 olarak sabit kalıyor (eval baseline'ı orada).
 
-## Çalışan (bulutta sahte modelle doğrulandı)
-- OpenAI uyumlu istemci (`app/llm.py`), model otomatik seçimi, `<think>` temizleme, eşzamanlılık sınırı (paylaşımlı GPU için 1)
-- Agent döngüsü (`app/agent.py`): function calling + `<tool_call>` etiketi yedeği, max adım, araç hatasını modele geri verme, araç çıktısını "veri" olarak işaretleme
-- Araçlar: `calculator` (güvenli AST), `current_time`, `web_search` (DuckDuckGo HTML / SearXNG), `web_fetch` (iç ağ adresleri engelli)
-- API (`app/main.py`): `/health`, `/v1/chat/completions`, `/agent` (trace'li), `/v1/models`
-- CLI (`make chat`, `make check`), eval çalıştırıcı + 13 görev (`make eval`, `make evalq`)
-- 10 unit test (`make test`)
-
-## Spark'ta doğrulandı
-- Ollama native backend, qwen3:8b, araç çağırma; internetsiz eval 11/11, 59s (think off)
+## Var ve testli (bulutta, sahte model sunucularıyla; 122 test)
+- Olay akışlı agent + Ollama native/OpenAI SSE streaming, `<think>` filtresi, LLM_THINK=off|on|auto
+- SQLite: oturumlar, mesajlar, özet, hafıza, bilgi bankası (FTS5 + embedding)
+- Araçlar (16): calculator, current_time, web_search, web_fetch (HTML+PDF), list_files, read_file, write_file,
+  run_python (docker sandbox), update_plan, remember, recall, forget, kb_search, kb_add_file, load_skill,
+  analyze_image (VISION_MODEL ile) + MCP araçları
+- 6 skill, MCP stdio istemcisi, bağlam özetleme, trace (data/traces)
+- HTTP API (oturum, SSE, dosya, KB, hafıza, OpenAI uyumlu stream), API anahtarı, kullanıcı izolasyonu
+- Web arayüzü (Playwright ile tarayıcıda doğrulandı), terminal arayüzü
+- Eval: core 13 + hard 37 + tools 12; `--full` modu
 
 ## Spark'ta henüz doğrulanmadı
-- Web araçlarının internete çıkışı (`make eval`)
+- `make sandbox` (aarch64 imaj derlemesi), docker sandbox ile run_python
+- Gerçek modelle (qwen3:8b) 16 araçla davranış, num_ctx=16384 ile bellek/hız
+- bge-m3 embedding, web arayüzü port yönlendirme
+- `make evalfull` baseline
 
-## Yok (sıradaki fazlar)
-Streaming, code_exec sandbox, dosya araçları (PDF/OCR/Excel), RAG, hafıza, skills/MCP, UI
+## Bilinen riskler
+- Prompt + araçlar ≈ 3.800 token; ilk adım prompt işleme süresi (paylaşımlı GPU'da 130–530 tok/s) uzun olabilir.
+  Ollama aynı önek için önbellek kullanır; ölçülecek. Gerekirse TOOLS_DISABLED ile araç azalt.
+- 8B model 16 araç arasında yanlış seçim yapabilir → tools eval'i bunu ölçecek.

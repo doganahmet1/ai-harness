@@ -1,25 +1,27 @@
 # Backlog (öncelik sırasıyla)
 
-## P0
-- [ ] **Spark'ta ilk kurulum**: `make setup`, `make test` yeşil. *Kabul:* 10/10 test.
-- [ ] **Model bağlantısı**: `make check` Ollama modelini görüyor ve cevap alıyor. *Kabul:* deneme cevabı geliyor; gerekirse `.env` LLM_BASE_URL/LLM_MODEL ayarlandı.
-- [ ] **Baseline eval**: `make evalq`, sonra `make eval`. *Kabul:* skorlar `docs/EVALS.md`'de.
-- [ ] **Web erişimi**: DuckDuckGo Spark'tan çalışıyor mu? Çalışmıyorsa SearXNG container'ı (ayrı port, kaynak limitli) planla.
+## P0 — Spark doğrulama (feat/full-harness)
+- [ ] `make setup && make sandbox && make test` (aarch64'te imaj derleniyor mu)
+- [ ] `make check` (LLM_MODEL=qwen3:8b, LLM_NUM_CTX=16384) — bellek ve ilk cevap süresi
+- [ ] `make tools` ve `make evalfull` baseline → docs/EVALS.md
+- [ ] `make start` + VS Code port yönlendirme ile arayüz denemesi (dosya yükle, analiz, rapor indir)
+- [ ] En zayıf kategoriye göre iyileştirme (araç seçimi, prompt, araç açıklamaları)
 
 ## P1
-- [ ] Streaming (SSE) `/v1/chat/completions` — Open WebUI vb. arayüzler için
-- [x] Eval setini 50 göreve çıkar (2026-12-03)
-- [ ] Zor set baseline'ı al, en zayıf kategoriyi iyileştir
-- [ ] Ahmet'in gerçek kullanım kalıplarından görev ekle (gerçek veri olmadan)
 - [ ] `date_calc` aracı (tarih aritmetiği küçük modellerde zayıf)
-- [ ] `code_exec`: Docker sandbox (ağ kapalı, CPU/RAM/süre limitli, tek kullanımlık container)
-- [ ] Dosya araçları v1: PDF metin çıkarma, Excel/CSV okuma + pandas analizi
-- [ ] Trace log'u (JSONL) — her istek: adımlar, araçlar, süre, token
+- [ ] Araç profilleri: soru türüne göre araç alt kümesi (prompt kısaltma, 8B modelde doğru seçim)
+- [ ] Ahmet'in gerçek kullanım kalıplarından eval görevleri (gerçek veri olmadan)
+- [ ] SearXNG container'ı (DuckDuckGo HTML kırılgan olabilir)
+- [ ] Bilgi bankası yönetimi için yetki (şu an her kullanıcı ekleyip silebiliyor)
+- [ ] Model karşılaştırma: qwen3-vl:30b-a3b (bellek müsait olduğunda) vs qwen3:8b
 
 ## P2
-- [ ] Model karşılaştırma: Ollama 27B vs mevcut vLLM süreci (bellek izin verirse)
-- [ ] Planner + verifier geçişi
-- [ ] Context sıkıştırma (uzun konuşmalar)
-- [ ] RAG (embedding + vektör DB), kullanıcı hafızası
-- [ ] Skills klasörü yükleyici, MCP client
-- [ ] UI (Open WebUI bağlantısı veya kendi React arayüzü)
+- [ ] Verifier geçişi (cevabı kaynak/test ile ikinci kez kontrol)
+- [ ] Open WebUI bağlantı rehberi
+- [ ] Taranmış PDF için sayfa render (pypdfium2) + görsel model
+- [ ] Kullanıcı başına kota / rate limit
+- [ ] Trace görüntüleme sayfası
+
+## Tamamlanan
+- [x] v0.1 iskelet, eval 50 görev (main)
+- [x] v0.2 full harness: streaming, depolama, dosyalar, sandbox, hafıza, RAG, skills, MCP, UI, API, tools eval

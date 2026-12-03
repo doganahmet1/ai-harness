@@ -60,7 +60,7 @@ class Settings:
     # Güncel bilgi soran sorularda modele web aramasını hatırlat
     recency_nudge: bool = field(default_factory=lambda: os.environ.get("RECENCY_NUDGE", "1") not in ("0", "false", "off"))
 
-    agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 8))
+    agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 10))
     tool_output_max_chars: int = field(default_factory=lambda: _int("TOOL_OUTPUT_MAX_CHARS", 6000))
 
     # Web araması: SEARXNG_URL verilirse SearXNG, yoksa DuckDuckGo HTML
@@ -68,7 +68,7 @@ class Settings:
     http_timeout: int = field(default_factory=lambda: _int("HTTP_TIMEOUT", 20))
 
     # ---- depolama / çalışma alanı ----
-    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("DATA_DIR", str(ROOT / "data"))))
+    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("DATA_DIR") or str(ROOT / "data")))
 
     # ---- kod sandbox'ı ----
     sandbox_backend: str = field(default_factory=lambda: os.environ.get("SANDBOX_BACKEND", "docker").lower())
@@ -82,11 +82,11 @@ class Settings:
     embed_model: str = field(default_factory=lambda: os.environ.get("EMBED_MODEL", "bge-m3:latest"))
     kb_enabled: bool = field(default_factory=lambda: _bool("KB_ENABLED", True))
     vision_model: str = field(default_factory=lambda: os.environ.get("VISION_MODEL", ""))
-    skills_dir: Path = field(default_factory=lambda: Path(os.environ.get("SKILLS_DIR", str(ROOT / "skills"))))
-    mcp_config: Path = field(default_factory=lambda: Path(os.environ.get("MCP_CONFIG", str(ROOT / "config" / "mcp.json"))))
+    skills_dir: Path = field(default_factory=lambda: Path(os.environ.get("SKILLS_DIR") or str(ROOT / "skills")))
+    mcp_config: Path = field(default_factory=lambda: Path(os.environ.get("MCP_CONFIG") or str(ROOT / "config" / "mcp.json")))
 
     # ---- bağlam yönetimi ----
-    context_max_tokens: int = field(default_factory=lambda: _int("CONTEXT_MAX_TOKENS", 12000))
+    context_max_tokens: int = field(default_factory=lambda: _int("CONTEXT_MAX_TOKENS", 8000))
     context_keep_recent: int = field(default_factory=lambda: _int("CONTEXT_KEEP_RECENT", 6))
 
     # ---- erişim ----

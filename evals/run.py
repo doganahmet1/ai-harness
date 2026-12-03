@@ -5,15 +5,18 @@
   python -m evals.run --only web      -> id veya kategori içinde 'web' geçenler
   python -m evals.run --no-web        -> internet gerektiren görevleri atla
 
-Görev alanları: id, category, prompt VEYA messages (çok turlu), checks, fixtures (isteğe bağlı).
-fixtures.document verilirse ajana o metni döndüren bir read_document aracı eklenir.
+  python -m evals.run --full          -> tam harness (dosya, kod, hafıza, bilgi bankası, skills) ile; tools seti dahil
+
+Görev alanları: id, category, prompt VEYA messages (çok turlu), checks, fixtures, requires ("full").
+fixtures.document : ajana o metni döndüren read_document aracı
+fixtures.files    : {ad: metin} çalışma alanına yazılır (--full)
+fixtures.kb       : [{title, text}] bilgi bankasına eklenir (--full)
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
-import re
 import subprocess
 import time
 from collections import defaultdict
@@ -63,6 +66,40 @@ def task_messages(task: dict) -> list[dict]:
     return [{"role": "user", "content": task["prompt"]}]
 
 
+async def run_full(task: dict, llm, no_web: bool):
+    """Görevi kendi geçici veri dizinindeki tam harness ile çalıştırır."""
+    import dataclasses
+    import tempfile
+
+    from app.agent import AgentResult
+    from app.service import Harness
+
+    tmp = Path(tempfile.mkdtemp(prefix="eval_"))
+    cfg = dataclasses.replace(settings, data_dir=tmp, mcp_config=tmp / "yok.json")
+    h = Harness(cfg, llm=llm)
+    if no_web:
+        h.registry.unregister("web_search")
+        h.registry.unregister("web_fetch")
+    fx = task.get("fixtures", {})
+    if fx.get("document"):
+        h.registry.register(fixture_tool(fx["document"]))
+    sid = h.store.create_session("eval", task["id"])["id"]
+    ws = h.workspace("eval", sid)
+    for name, content in (fx.get("files") or {}).items():
+        (ws / name).write_text(content, encoding="utf-8")
+    for doc in fx.get("kb") or []:
+        await h.kb.add_text(doc["text"], doc["title"])
+    msgs = task_messages(task)
+    for m in msgs[:-1]:
+        h.store.add_message(sid, m["role"], m["content"])
+    out = await h.chat("eval", sid, msgs[-1]["content"])
+    if out.get("type") == "error":
+        raise RuntimeError(out["message"])
+    res = AgentResult(answer=out.get("answer", ""), steps=out.get("steps", 0), tool_calls=out.get("tool_calls", []),
+                      duration_s=out.get("duration_s", 0), usage=out.get("usage", {}))
+    return res, {"workspace": ws, "memories": h.store.memories("eval")}
+
+
 def git_commit() -> str:
     try:
         return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
@@ -74,10 +111,16 @@ async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
     ap.add_argument("--no-web", action="store_true")
-    ap.add_argument("--set", default="", help="core | hard (boş = hepsi)")
+    ap.add_argument("--set", default="", help="core | hard | tools (boş = hepsi)")
+    ap.add_argument("--full", action="store_true", help="tam harness ile çalıştır (tools seti için gerekli)")
     args = ap.parse_args()
 
     tasks = [t for t in load_tasks(args.set) if args.only in t["id"] or args.only in t["category"]]
+    if not args.full:
+        skipped = [t["id"] for t in tasks if t.get("requires") == "full"]
+        tasks = [t for t in tasks if t.get("requires") != "full"]
+        if skipped:
+            print(f"Not: {len(skipped)} görev tam harness gerektiriyor, atlandı (--full ile çalıştır).")
     if args.no_web:
         tasks = [t for t in tasks if t["category"] != "web_research"]
     base_agent = Agent(tools=default_registry(web=not args.no_web))
@@ -87,15 +130,18 @@ async def main() -> int:
     rows, by_cat = [], defaultdict(lambda: [0, 0])
     t_all = time.time()
     for t in tasks:
-        agent = base_agent
-        if t.get("fixtures", {}).get("document"):
-            reg = default_registry(web=not args.no_web)
-            reg.register(fixture_tool(t["fixtures"]["document"]))
-            agent = Agent(llm=base_agent.llm, tools=reg, cfg=base_agent.cfg)
         try:
-            res = await agent.run(task_messages(t))
+            if args.full:
+                res, env = await run_full(t, base_agent.llm, args.no_web)
+            else:
+                agent = base_agent
+                if t.get("fixtures", {}).get("document"):
+                    reg = default_registry(web=not args.no_web)
+                    reg.register(fixture_tool(t["fixtures"]["document"]))
+                    agent = Agent(llm=base_agent.llm, tools=reg, cfg=base_agent.cfg)
+                res, env = await agent.run(task_messages(t)), {}
             used = [tc["name"] for tc in res.tool_calls]
-            ok, fails = score(t, res.answer, used)
+            ok, fails = score(t, res.answer, used, env)
             row = {"id": t["id"], "category": t["category"], "pass": ok, "fails": fails, "tools": used,
                    "duration_s": res.duration_s, "steps": res.steps, "usage": res.usage, "answer": res.answer[:1500]}
         except Exception as e:

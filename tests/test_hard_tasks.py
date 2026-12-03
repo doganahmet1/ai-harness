@@ -106,4 +106,4 @@ def test_golden_passes_and_wrong_fails(task_id):
 
 
 def test_core_and_hard_total_50():
-    assert len(load_tasks()) == 50
+    assert len(load_tasks("core")) + len(load_tasks("hard")) == 50

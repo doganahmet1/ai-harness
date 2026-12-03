@@ -170,6 +170,7 @@ async function ensureSession(){ if (!SID){ const s = await api("/api/sessions", 
 /* ---------- mesaj görünümü ---------- */
 function scroll(){ const c = $("#chat"); c.scrollTop = c.scrollHeight; }
 function addUser(text){
+  $("#chat .empty")?.remove();
   const d = document.createElement("div"); d.className = "msg user"; d.innerHTML = `<div class="bubble">${esc(text)}</div>`;
   $("#chat").appendChild(d); scroll();
 }
@@ -274,11 +275,11 @@ function autosize(){ const t = $("#input"); t.style.height = "auto"; t.style.hei
 $("#input").addEventListener("input", autosize);
 $("#stop").onclick = () => ctrl && ctrl.abort();
 $("#attach").onclick = () => $("#file").click();
-$("#file").onchange = e => { if (e.target.files.length) upload(e.target.files); e.target.value = ""; };
+$("#file").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) upload(fs); };
 $("#newbtn").onclick = () => { SID = null; renderEmpty(); loadSessions(); $("#input").focus(); };
 $("#menu").onclick = () => $("#side").classList.toggle("open");
 document.addEventListener("dragover", e => e.preventDefault());
-document.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length) upload(e.dataTransfer.files); });
+document.addEventListener("drop", e => { e.preventDefault(); const fs = [...e.dataTransfer.files]; if (fs.length) upload(fs); });
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("hidden", p.id !== "pane-" + b.dataset.tab));

@@ -16,11 +16,17 @@ Desteklenen anahtarlar:
   url_count_min: n                                 farklı URL sayısı
   contains_today_weekday: true
   date_offset: {"days": n, "weekday": bool}        bugünden n gün sonraki tarih
+  tools_any: [araç, ...]                           bunlardan en az biri kullanılmalı
+  --- sadece --full modunda (env ile) ---
+  file_exists: [ad, ...]                           çalışma alanında dosya oluşmalı
+  file_contains: {ad: metin}                       dosya (docx/xlsx/pdf dahil) metni içermeli
+  memory_count_max / memory_count_min: n           kullanıcı hafızasındaki kayıt sayısı
 """
 from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -131,7 +137,7 @@ def detect_lang(text: str) -> str:
     return "tr" if tr > en else "en"
 
 
-def score(task: dict, answer: str, tools_used: list[str]) -> tuple[bool, list[str]]:
+def score(task: dict, answer: str, tools_used: list[str], env: dict | None = None) -> tuple[bool, list[str]]:
     c = task.get("checks", {})
     fails: list[str] = []
     low = norm_text(answer)
@@ -178,6 +184,8 @@ def score(task: dict, answer: str, tools_used: list[str]) -> tuple[bool, list[st
         fails.append(f"gereksiz araç: {c['not_tool']}")
     if c.get("no_tool") and tools_used:
         fails.append(f"gereksiz araç: {tools_used}")
+    if "tools_any" in c and not any(x in tools_used for x in c["tools_any"]):
+        fails.append(f"şu araçlardan hiçbiri kullanılmadı: {c['tools_any']} (kullanılan: {tools_used})")
     if "tool_count_min" in c and len(tools_used) < c["tool_count_min"]:
         fails.append(f"az araç çağrısı: {len(tools_used)} < {c['tool_count_min']}")
 
@@ -233,5 +241,33 @@ def score(task: dict, answer: str, tools_used: list[str]) -> tuple[bool, list[st
             fails.append(f"beklenen tarih yok: {forms[0]} {d.year}")
         if spec.get("weekday") and norm_text(TR_DAYS[d.weekday()]) not in low:
             fails.append(f"gün adı yok: {TR_DAYS[d.weekday()]}")
+
+    # --- çalışma alanı / hafıza (tam harness modu) ---
+    env = env or {}
+    ws = env.get("workspace")
+    if "file_exists" in c or "file_contains" in c:
+        if ws is None:
+            fails.append("dosya kontrolü için --full gerekli")
+        else:
+            for name in c.get("file_exists", []):
+                if not (Path(ws) / name).is_file():
+                    fails.append(f"dosya oluşmadı: {name}")
+            for name, needle in c.get("file_contains", {}).items():
+                fp = Path(ws) / name
+                if not fp.is_file():
+                    fails.append(f"dosya yok: {name}")
+                    continue
+                try:
+                    from app.readers import read_document
+                    content = read_document(fp)
+                except Exception as e:  # okunamayan dosya
+                    fails.append(f"{name} okunamadı: {e}")
+                    continue
+                if norm_text(needle) not in norm_text(content):
+                    fails.append(f"{name} içinde '{needle}' yok")
+    if "memory_count_max" in c and len(env.get("memories", [])) > c["memory_count_max"]:
+        fails.append(f"hafızaya kaydedilmemeliydi: {[m['text'] for m in env.get('memories', [])]}")
+    if "memory_count_min" in c and len(env.get("memories", [])) < c["memory_count_min"]:
+        fails.append("hafızaya kaydedilmedi")
 
     return (not fails), fails

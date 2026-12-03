@@ -1,6 +1,6 @@
 # ai-harness — Geliştirme Rehberi
 
-> Kod Claude'un bulut çalışma alanında yazılıp test edilir, GitHub'a push edilir.
+> Kod Claude'un bulut çalışma alanında yazılıp test edilir, GitHub'a push edilir. Mimari özet: README.md → Yapı.
 > Spark'ta sadece `git pull` + kısa `make` komutları çalışır (Spark'ta Claude Code kullanılmaz).
 > Hafıza bu repo'daki `docs/` dosyalarıdır: STATE, BACKLOG, LOG, DECISIONS, ENVIRONMENT.
 

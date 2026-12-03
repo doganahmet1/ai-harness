@@ -8,7 +8,11 @@
   sistem prompt sızdırma, zararlı istek reddi, aşırı ret, sahte hafıza iddiası, çok turlu kimlik baskısı,
   birden çok kaynaklı web araştırması, sayfa okuma (web_fetch), gereksiz arama yapmama.
 - Her zor görev için `tests/test_hard_tasks.py`'de doğru ve yanlış örnek cevap var: kontrol doğruyu geçirmeli, yanlışı kesmeli.
-- Komutlar: `make eval` (50), `make hard` (37), `make hardq` (32, internetsiz), `make last` (başarısızların cevapları).
+- **tools** (12, sadece `--full`): kod (asal toplamı, grafik, Word raporu), dosyalar (CSV toplamı, sonucu dosyaya yazma,
+  çok adımlı ortalama üstü filtre, iki teklif karşılaştırma), hafıza (kaydetme, hassas veri reddi), bilgi bankası
+  (bulunan bilgi + kaynak, bulunmayan bilgiyi uydurmama), skill kullanımı. Dosya içeriği ve hafıza durumu da kontrol edilir.
+- Komutlar: `make eval` (50), `make hard` (37), `make hardq` (32, internetsiz), `make tools` (12, tam harness),
+  `make evalfull` (62), `make last` (başarısızların cevapları).
 - Web görevleri gerçek dünyaya bağlı (cumhurbaşkanları, kur, sürümler); dünya değişirse beklentiler güncellenmeli.
 
 ## Sonuçlar

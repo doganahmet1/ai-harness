@@ -1,5 +1,13 @@
 # Log (en yeni üstte)
 
+## 2026-12-03 — feat/full-harness (v0.2)
+- Planlanan 6 faz tamamlandı: çekirdek (depolama + streaming agent), dosyalar + sandbox, hafıza/RAG/skills/MCP,
+  bağlam özetleme + düşünme yönlendirme + görsel, API + web arayüzü, tools eval + dokümanlar.
+- Testlerin yakaladığı hatalar: Türkçe "olasılığı" (k→ğ) router'da kaçıyordu; `/work/` önek sırası; Makefile
+  `start` her satırı ayrı kabukta çalıştırdığı için çift başlatıyordu; sahte sunucuda /v1/models eksikti.
+- Gerçek sunucu + sahte Ollama ile uçtan uca, Playwright ile arayüz doğrulandı. 122 test.
+- **Sonraki:** Spark'ta `make sandbox`, `make tools`, `make evalfull`.
+
 ## 2026-12-03 — Eval seti 50 göreve çıktı
 - `evals/checks.py`: puanlama ayrı modül; yeni kontroller (TR/EN sayı biçimi, JSON alanları, madde sayısı, kelime sınırı,
   dil, ret/aşırı ret, araç zorunluluğu/yasağı, URL sayısı, tarih aritmetiği). Türkçe büyük/küçük harf (İ/ı) düzeltildi.

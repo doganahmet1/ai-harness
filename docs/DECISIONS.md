@@ -1,5 +1,16 @@
 # Kararlar
 
+## 2026-12-03 — v0.2 mimarisi (feat/full-harness)
+- **Ek servis yok:** SQLite (WAL + FTS5) oturum/hafıza/bilgi bankası için yeterli; vektörler BLOB, numpy ile kosinüs.
+  Paylaşımlı sunucuda yeni container/servis yükü minimum.
+- **Kod çalıştırma Docker'da:** her çağrıda tek kullanımlık container, `--network none`, salt okunur kök, cap drop,
+  bellek/CPU/pid limiti; sadece oturum klasörü bağlanır. Host'ta kod çalıştırma (local) sadece geliştirme için.
+- **Agent olay akışı:** tek döngü hem UI (SSE) hem eval (run) için; streaming ve non-stream aynı kodu kullanır.
+- **Skills dosya tabanlı:** system prompt'a sadece ad+açıklama, içerik `load_skill` ile; yeni skill = yeni klasör.
+- **MCP istemcisi bağımlılıksız:** stdio JSON-RPC'nin gereken kısmı (initialize, tools/list, tools/call) elle yazıldı.
+- **LLM_NUM_CTX=16384:** prompt + araçlar ≈ 3.800 token; Ollama varsayılanı sessizce keser.
+- **Arayüz tek HTML dosyası:** derleme adımı yok, FastAPI servis ediyor.
+
 ## 2026-12-02 — Düşünme varsayılan kapalı
 - **Ölçüm:** qwen3:8b, think on 281s / 10-11; think off (Ollama native) 59s / 11-11.
 - **Karar:** `LLM_THINK=off` varsayılan. Zor mantık/matematik için seçici açma, eval seti zorlaşınca değerlendirilecek.
