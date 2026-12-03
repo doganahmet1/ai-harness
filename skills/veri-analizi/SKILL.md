@@ -1,6 +1,7 @@
 ---
 name: veri-analizi
 description: Excel/CSV verisini pandas ile analiz etme, özet tablo ve grafik üretme
+triggers: excel, xlsx, csv, analiz et, analizi, grafik, pivot, ortalama, toplamı
 ---
 Kullanıcı bir tablo verisi (xlsx, csv) üzerinde soru sorduğunda veya analiz istediğinde:
 

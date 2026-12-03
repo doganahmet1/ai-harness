@@ -13,7 +13,7 @@ SKILL.md biçimi:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .base import Tool, ToolContext
@@ -27,6 +27,7 @@ class Skill:
     description: str
     body: str
     path: Path
+    triggers: list[str] = field(default_factory=list)  # mesajda geçerse skill otomatik eklenir
 
 
 def load_skills(skills_dir: Path) -> dict[str, Skill]:
@@ -44,7 +45,9 @@ def load_skills(skills_dir: Path) -> dict[str, Skill]:
                     k, v = line.split(":", 1)
                     meta[k.strip()] = v.strip()
         name = meta.get("name") or f.parent.name
-        skills[name] = Skill(name=name, description=meta.get("description", ""), body=body.strip(), path=f.parent)
+        triggers = [x.strip().lower() for x in meta.get("triggers", "").split(",") if x.strip()]
+        skills[name] = Skill(name=name, description=meta.get("description", ""), body=body.strip(), path=f.parent,
+                             triggers=triggers)
     return skills
 
 

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator
 
 from .agent import Agent
+from .guards import match_skills, skill_section
 from .config import Settings, settings as default_settings
 from .context import SUMMARY_PREFIX, Compactor, summary_messages
 from .llm import LLMClient
@@ -23,6 +24,7 @@ from .storage import Store
 from .tools import default_registry
 from .tools.base import ToolContext, ToolRegistry
 from .tools.code import run_python_tool
+from .tools.dates import date_calc_tool
 from .tools.files import list_files_tool, read_file_tool, write_file_tool
 from .tools.kb import kb_add_file_tool, kb_search_tool
 from .tools.memory import forget_tool, memory_section, recall_tool, remember_tool
@@ -47,7 +49,7 @@ class Harness:
     # ------------------------------------------------------------------ kurulum
     def _build_registry(self) -> ToolRegistry:
         reg = default_registry(web=True)
-        for t in (list_files_tool, read_file_tool, write_file_tool, update_plan_tool):
+        for t in (date_calc_tool, list_files_tool, read_file_tool, write_file_tool, update_plan_tool):
             reg.register(t)
         if self.cfg.sandbox_backend != "none":
             reg.register(run_python_tool)
@@ -84,11 +86,13 @@ class Harness:
     def workspace(self, user_id: str, session_id: str) -> Path:
         return workspace_dir(self.cfg.data_dir, user_id, session_id)
 
-    def extra_system(self, user_id: str, ws: Path | None) -> list[str]:
+    def extra_system(self, user_id: str, ws: Path | None, query: str = "") -> list[str]:
         sections = []
         if self.cfg.memory_enabled:
             sections.append(memory_section(self.store, user_id))
         sections.append(skills_section(self.skills))
+        if self.cfg.intent_nudges and query:
+            sections.append(skill_section(match_skills(query, self.skills)))
         if ws is not None:
             files = list_files(ws)
             if files:
@@ -153,7 +157,7 @@ class Harness:
         final: dict[str, Any] = {}
         tools_used: list[str] = []
         try:
-            async for ev in self.make_agent().run_stream(messages, ctx=ctx, extra_system=self.extra_system(user_id, ws)):
+            async for ev in self.make_agent().run_stream(messages, ctx=ctx, extra_system=self.extra_system(user_id, ws, text)):
                 if ev["type"] == "file":
                     files.append(ev)
                 elif ev["type"] == "tool_call":
@@ -193,7 +197,8 @@ class Harness:
         ctx = self.make_ctx(user_id, "openai", ws)
         hist, info = await self.compactor.maybe_compact([m for m in messages if m.get("role") in ("user", "assistant")],
                                                         self.llm)
-        async for ev in self.make_agent().run_stream(hist, ctx=ctx, extra_system=self.extra_system(user_id, ws)):
+        last = next((m.get("content") or "" for m in reversed(hist) if m.get("role") == "user"), "")
+        async for ev in self.make_agent().run_stream(hist, ctx=ctx, extra_system=self.extra_system(user_id, ws, last)):
             yield ev
 
 

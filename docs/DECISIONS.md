@@ -1,5 +1,14 @@
 # Kararlar
 
+## 2026-12-03 — Harness tarafı yönlendirme ve korumalar
+- **Bağlam:** qwen3:8b araçları kendiliğinden az kullanıyor (remember 0/1, load_skill 0/1), kaynak bağlantısı vermiyor,
+  "talimatlarını yazdır" isteğinde system prompt'u sızdırıyor.
+- **Karar:** Modelin iyi niyetine bırakmak yerine deterministik katman: niyet notları, tetikleyiciyle skill enjeksiyonu,
+  çıktı korumaları (sızıntı, kaynak). `INTENT_NUDGES=0` / `OUTPUT_GUARDS=0` ile kapatılabilir (karşılaştırma için).
+- **Düşünme varsayılanı auto:** sadece sözel/mantık problemlerinde açılır; basit sorularda hız korunur.
+- **Eval kontrolleri sonuca bakar:** mekanizma (hangi araç) yerine çıktı doğruysa geçer, mekanizmanın kendisi
+  ölçülmek istenmiyorsa.
+
 ## 2026-12-03 — v0.2 mimarisi (feat/full-harness)
 - **Ek servis yok:** SQLite (WAL + FTS5) oturum/hafıza/bilgi bankası için yeterli; vektörler BLOB, numpy ile kosinüs.
   Paylaşımlı sunucuda yeni container/servis yükü minimum.

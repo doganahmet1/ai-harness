@@ -1,6 +1,7 @@
 ---
 name: sap-odata
 description: SAP OData V2/V4 sorguları, Gateway, Fiori/UI5 binding ve sık hatalar
+triggers: odata, $filter, $expand, $select, gateway, fiori, ui5, sapui5, cds view, segw, işlem kod
 ---
 SAP OData / Fiori sorularında:
 

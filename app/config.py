@@ -43,6 +43,7 @@ class Settings:
     llm_model: str = field(default_factory=lambda: os.environ.get("LLM_MODEL", ""))
     llm_api_key: str = field(default_factory=lambda: os.environ.get("LLM_API_KEY", "none"))
     llm_timeout: int = field(default_factory=lambda: _int("LLM_TIMEOUT", 300))
+    llm_retries: int = field(default_factory=lambda: _int("LLM_RETRIES", 1))
     llm_temperature: float = field(default_factory=lambda: float(os.environ.get("LLM_TEMPERATURE", "0.3")))
     # Ollama bağlam penceresi (token). Varsayılanı küçüktür; araç tanımları + system prompt sığmazsa sessizce kesilir.
     # 16384 ≈ 8B modelde ~2,4 GB KV cache. 0 = Ollama varsayılanı.
@@ -55,10 +56,16 @@ class Settings:
     # auto: adres :11434 ise Ollama'nın kendi API'si (/api/chat: think kontrolü + süre metrikleri), değilse OpenAI uyumlu
     llm_backend: str = field(default_factory=lambda: os.environ.get("LLM_BACKEND", "auto").lower())
     # Düşünme: "on" | "off" | "default" (modelin varsayılanı). Ollama'da think parametresi, diğerlerinde Qwen3 /no_think
-    llm_think: str = field(default_factory=lambda: os.environ.get("LLM_THINK", "off").lower())
+    llm_think: str = field(default_factory=lambda: os.environ.get("LLM_THINK", "auto").lower())
 
     # Güncel bilgi soran sorularda modele web aramasını hatırlat
     recency_nudge: bool = field(default_factory=lambda: os.environ.get("RECENCY_NUDGE", "1") not in ("0", "false", "off"))
+
+    # Niyet yönlendirmeleri (hafıza notu, skill otomatik ekleme) ve çıktı korumaları (sızıntı, kaynak ekleme)
+    intent_nudges: bool = field(default_factory=lambda: _bool("INTENT_NUDGES", True))
+    output_guards: bool = field(default_factory=lambda: _bool("OUTPUT_GUARDS", True))
+    # Bilgi bankası: bu benzerliğin altındaki ve sorgu kelimelerini içermeyen sonuçlar "zayıf" sayılır
+    kb_min_similarity: float = field(default_factory=lambda: float(os.environ.get("KB_MIN_SIMILARITY", "0.5")))
 
     agent_max_steps: int = field(default_factory=lambda: _int("AGENT_MAX_STEPS", 10))
     tool_output_max_chars: int = field(default_factory=lambda: _int("TOOL_OUTPUT_MAX_CHARS", 6000))

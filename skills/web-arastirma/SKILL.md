@@ -1,6 +1,7 @@
 ---
 name: web-arastirma
 description: Güncel bilgi, karşılaştırma veya birden çok kaynak gerektiren web araştırması yöntemi
+triggers: araştır, karşılaştır, kaynaklarıyla
 ---
 Araştırma gerektiren sorularda:
 

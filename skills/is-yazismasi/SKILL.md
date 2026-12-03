@@ -1,6 +1,7 @@
 ---
 name: is-yazismasi
 description: Türkçe resmi iş e-postası, yazışma, tutanak ve müşteri mesajı yazma
+triggers: e-posta, eposta, e-mail, mail yaz, maili, resmi yazı, dilekçe, mektup, yazışma
 ---
 İş yazışması istendiğinde:
 

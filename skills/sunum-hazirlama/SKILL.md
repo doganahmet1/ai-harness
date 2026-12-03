@@ -1,6 +1,7 @@
 ---
 name: sunum-hazirlama
 description: PowerPoint (pptx) sunum hazırlama
+triggers: sunum, pptx, powerpoint, slayt
 ---
 Sunum istendiğinde:
 

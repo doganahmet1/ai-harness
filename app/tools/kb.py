@@ -17,7 +17,14 @@ async def kb_search(query: str, ctx: ToolContext, k: int = 5) -> str:
         return "Bilgi bankası boş. Kullanıcı belge eklemedi."
     hits = await kb.search(query, k=max(1, min(int(k or 5), 10)))
     if not hits:
-        return f"'{query}' için bilgi bankasında sonuç yok."
+        return f"'{query}' için bilgi bankasında sonuç yok. Kullanıcıya bilgi bankasında bulunmadığını söyle; uydurma."
+    min_sim = ctx.cfg.kb_min_similarity if ctx.cfg else 0.5
+    strong = [h for h in hits if h.get("coverage", 0) >= 0.5 or h.get("similarity", 0) >= max(min_sim + 0.15, 0.65)]
+    if not strong:
+        return (f"Bilgi bankasında '{query}' sorusuyla doğrudan ilgili içerik BULUNAMADI (en yakın sonuçlar alakasız: "
+                f"{', '.join(sorted({h['title'] for h in hits}))}). Kullanıcıya bu bilginin bilgi bankasında yer almadığını "
+                "açıkça söyle; genel bilgiyle cevap verirsen bunun şirket prosedürü olmadığını belirt.")
+    hits = strong
     parts = []
     for i, h in enumerate(hits, 1):
         parts.append(f"[{i}] {h['title']} (parça {h['chunk_index'] + 1})\n{h['text'][:1500]}")

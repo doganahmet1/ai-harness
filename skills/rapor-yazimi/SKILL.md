@@ -1,6 +1,7 @@
 ---
 name: rapor-yazimi
 description: Word (docx) formatında profesyonel rapor, tutanak veya doküman üretme
+triggers: word, docx, rapor hazırla, raporu hazırla, rapor oluştur, tutanak, rapor yaz
 ---
 Kullanıcı Word belgesi / rapor / tutanak istediğinde:
 

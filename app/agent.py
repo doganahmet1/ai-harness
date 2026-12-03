@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from .config import Settings, settings as default_settings
 from .llm import LLMClient, strip_thinking
+from .guards import MEMORY_NOTE, add_sources, extract_sources, leak_guard, memory_intent
 from .router import decide_think
 from .tools import ToolRegistry, default_registry
 from .tools.base import ToolContext
@@ -172,15 +173,21 @@ class Agent:
         convo: list[dict[str, Any]] = [{"role": "system", "content": system}] + history
 
         last_user = next((m.get("content") or "" for m in reversed(history) if m.get("role") == "user"), "")
-        if self.cfg.recency_nudge and self.tools.get("web_search") and convo[-1].get("role") == "user" \
-                and needs_fresh_info(convo[-1].get("content") or ""):
-            convo[-1]["content"] = (convo[-1].get("content") or "") + RECENCY_NOTE
+        if convo[-1].get("role") == "user":
+            note = ""
+            if self.cfg.recency_nudge and self.tools.get("web_search") and needs_fresh_info(last_user):
+                note += RECENCY_NOTE
+            if self.cfg.intent_nudges and self.tools.get("remember") and memory_intent(last_user):
+                note += MEMORY_NOTE
+            if note:
+                convo[-1]["content"] = (convo[-1].get("content") or "") + note
         think = decide_think(self.cfg.llm_think, last_user)
         yield {"type": "start", "model": model_name, "think": think, "tools": self.tools.names()}
 
         usage: dict[str, float] = {"prompt_tokens": 0, "completion_tokens": 0}
         schemas = self.tools.schemas() or None
         tool_log: list[dict[str, Any]] = []
+        sources: list[dict[str, str]] = []
         answer, steps, stopped = "", 0, "final"
 
         for step in range(1, self.cfg.agent_max_steps + 1):
@@ -209,6 +216,8 @@ class Agent:
                 t1 = time.time()
                 out = await self.tools.run(c["name"], c["args"], ctx)
                 dur = round(time.time() - t1, 2)
+                if c["name"] in ("web_search", "web_fetch") and not out.startswith("HATA"):
+                    sources.extend(extract_sources(c["name"], out))
                 entry = {"step": step, "name": c["name"], "args": c["args"], "output_preview": out[:300], "duration_s": dur}
                 tool_log.append(entry)
                 yield {"type": "tool_result", "id": c["id"], "name": c["name"], "output_preview": out[:500],
@@ -230,7 +239,16 @@ class Agent:
             _add_usage(usage, msg)
             answer = strip_thinking(msg.get("content"))
 
-        yield {"type": "final", "answer": answer, "steps": steps, "stopped_reason": stopped, "usage": usage,
+        guarded = []
+        if self.cfg.output_guards:
+            answer, leaked = leak_guard(answer, system)
+            if leaked:
+                guarded.append("leak")
+            with_src = add_sources(answer, sources)
+            if with_src != answer:
+                answer = with_src
+                guarded.append("sources")
+        yield {"type": "final", "answer": answer, "steps": steps, "stopped_reason": stopped, "usage": usage, "guards": guarded,
                "tool_calls": tool_log, "duration_s": round(time.time() - t0, 2)}
 
     async def run(self, messages: list[dict[str, Any]], ctx: ToolContext | None = None,

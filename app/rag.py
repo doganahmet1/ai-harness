@@ -5,6 +5,7 @@ FTS5 (BM25) ile aranır. Arama: vektör benzerliği + BM25, Reciprocal Rank Fusi
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,24 @@ except ImportError:  # numpy yoksa sadece BM25
 
 from .readers import chunk_text, read_document
 from .storage import Store
+
+
+STOP = {"için", "gibi", "nasıl", "neden", "nedir", "hangi", "kadar", "olan", "olarak", "şirket", "şirketin", "göre",
+        "prosedür", "prosedürüne", "prosedürlerine", "mıdır", "midir", "müdür", "acaba", "lütfen", "bana", "bizim",
+        "what", "which", "about", "according", "company", "policy"}
+
+
+def query_terms(query: str) -> list[str]:
+    words = re.findall(r"[\wçğıöşü]+", query.lower())
+    return [w for w in words if len(w) > 3 and w not in STOP and not w.isdigit()]
+
+
+def term_coverage(terms: list[str], text: str) -> float:
+    """Sorgu kelimelerinin (kaba kök: ilk 4-5 harf) metinde geçme oranı — Türkçe ekleri kabaca tolere eder."""
+    if not terms:
+        return 1.0
+    low = text.lower()
+    return round(sum(1 for w in terms if w[: 4 if len(w) <= 7 else 5] in low) / len(terms), 2)
 
 
 class Embedder:
@@ -102,4 +121,10 @@ class KnowledgeBase:
             scores[r["id"]] = scores.get(r["id"], 0) + 1 / (rrf_k + rank)
 
         best = sorted(scores, key=lambda i: -scores[i])[:k]
-        return [{**ranked[i], "score": round(scores[i], 4)} for i in best]
+        terms = query_terms(query)
+        out = []
+        for i in best:
+            r = {**ranked[i], "score": round(scores[i], 4)}
+            r["coverage"] = term_coverage(terms, r["text"] + " " + r.get("title", ""))
+            out.append(r)
+        return out

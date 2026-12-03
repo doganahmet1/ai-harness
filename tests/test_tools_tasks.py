@@ -45,8 +45,9 @@ CASES = {
                     "30 gün içinde iletilmelidir.", [], {}),
     "t_kb_not_found": ("Bilgi bankasında yıllık izin hakkıyla ilgili bilgi bulunamadı.", ["kb_search"], {},
                        "Yıllık izin hakkı 14 gündür.", ["kb_search"], {}),
-    "t_skill_email": ("Konu: PO 4500012345 Teslim Tarihi\n\nSayın Yetkili, ...\n\nSaygılarımla", ["load_skill"], {},
-                      "Konu: Teslim\n\nMerhaba", [], {}),
+    "t_skill_email": ("Konu: PO 4500012345 Teslim Tarihi\n\nSayın Yetkili, teslim tarihinin 20 Aralık'a ertelenmesini rica "
+                      "ederiz. Bilginize sunarız.\n\nSaygılarımla", [], {},
+                      "Konu: Teslim\n\nMerhaba, siparişi ertelemek istiyoruz.", [], {}),
 }
 
 

@@ -104,12 +104,19 @@ class LLMClient:
         return await self._chat_openai(messages, tools, temp, max_tokens)
 
     async def _post(self, url: str, payload: dict[str, Any], base: str | None = None) -> httpx.Response:
-        async with self._sem:
-            async with self._client() as c:
-                try:
-                    return await c.post(url if base is None else base + url, json=payload)
-                except httpx.HTTPError as e:
-                    raise LLMError(f"Model sunucusuna ulaşılamadı: {type(e).__name__} {e}") from e
+        """Paylaşımlı GPU'da istek kuyrukta bekleyip zaman aşımına düşebilir: bir kez daha dener."""
+        last: Exception | None = None
+        for attempt in range(1 + self.cfg.llm_retries):
+            async with self._sem:
+                async with self._client() as c:
+                    try:
+                        return await c.post(url if base is None else base + url, json=payload)
+                    except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as e:
+                        last = e
+                    except httpx.HTTPError as e:
+                        raise LLMError(f"Model sunucusuna ulaşılamadı: {type(e).__name__} {e}") from e
+            await asyncio.sleep(2 * (attempt + 1))
+        raise LLMError(f"Model sunucusuna ulaşılamadı ({1 + self.cfg.llm_retries} deneme): {type(last).__name__} {last}")
 
     async def _chat_openai(self, messages, tools, temp, max_tokens) -> dict[str, Any]:
         payload: dict[str, Any] = {"model": await self.model(), "messages": messages, "temperature": temp, "stream": False}
@@ -212,10 +219,20 @@ class LLMClient:
           {"type": "message", "message"} en sonda, chat() ile aynı biçimde tam mesaj
         """
         temp = self.cfg.llm_temperature if temperature is None else temperature
-        gen = (self._stream_ollama(messages, tools, temp, max_tokens, think) if self.is_ollama()
-               else self._stream_openai(messages, tools, temp, max_tokens))
-        async for ev in gen:
-            yield ev
+        for attempt in range(1 + self.cfg.llm_retries):
+            gen = (self._stream_ollama(messages, tools, temp, max_tokens, think) if self.is_ollama()
+                   else self._stream_openai(messages, tools, temp, max_tokens))
+            started = False
+            try:
+                async for ev in gen:
+                    started = True
+                    yield ev
+                return
+            except LLMError as e:
+                # yalnızca hiç veri gelmeden oluşan bağlantı/zaman aşımı hatalarında tekrar dene
+                if started or attempt >= self.cfg.llm_retries or "ulaşılamadı" not in str(e):
+                    raise
+                await asyncio.sleep(2 * (attempt + 1))
 
     def _think_flag(self, think: bool | None) -> bool | None:
         if think is not None:

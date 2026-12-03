@@ -15,6 +15,9 @@ REASONING_RE = re.compile(
     re.IGNORECASE,
 )
 MATH_RE = re.compile(r"\d+\s*[-+*/×÷^%]\s*\d+.*\d+\s*[-+*/×÷^%]\s*\d+")
+# Sözel problem: en az iki sayı + soru kalıbı (koyun/palet/yaş tuzakları burada yakalanır)
+QUESTION_RE = re.compile(r"(kaç|ne kadar|hangisi|kaçta|kaçıncı|how many|how much|what is the)", re.IGNORECASE)
+NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
 def needs_reasoning(text: str) -> bool:
@@ -22,6 +25,8 @@ def needs_reasoning(text: str) -> bool:
     if not text:
         return False
     if REASONING_RE.search(text) or MATH_RE.search(text):
+        return True
+    if QUESTION_RE.search(text) and len(NUM_RE.findall(text)) >= 2 and len(text) > 60:
         return True
     # Uzun ve çok cümleli problem tanımları
     return len(text) > 600 and text.count("?") + text.count(".") >= 6

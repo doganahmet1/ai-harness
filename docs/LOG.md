@@ -1,5 +1,14 @@
 # Log (en yeni üstte)
 
+## 2026-12-03 — İyileştirme turu 1 (eval bulgularına göre)
+- Spark: main 33/50 (core 13/13, hard 20/37); full-harness tools 8/12; `make sandbox` aarch64'te 35 sn'de derlendi.
+- Kök nedenler: 8B model araçları kendiliğinden kullanmıyor, kaynak vermiyor, prompt sızdırıyor, gün sayamıyor,
+  tuzak sorularda düşünmeden cevap veriyor, KB'de olmayanı uyduruyor; 2 görevde GPU kuyruğu zaman aşımı.
+- Eklenenler: date_calc aracı; hafıza niyet notu; skill tetikleyicileri (SKILL.md `triggers:`) ile otomatik skill
+  ekleme; system prompt sızıntı koruması; web kullanıldıysa otomatik kaynak listesi; KB zayıf eşleşme uyarısı;
+  LLM_THINK=auto (sözel problem algılama); zaman aşımında yeniden deneme. t_skill_email kontrolü sonuca dayalı.
+- 131 test. **Sonraki:** Spark'ta `make evalfull` + `make last`.
+
 ## 2026-12-03 — feat/full-harness (v0.2)
 - Planlanan 6 faz tamamlandı: çekirdek (depolama + streaming agent), dosyalar + sandbox, hafıza/RAG/skills/MCP,
   bağlam özetleme + düşünme yönlendirme + görsel, API + web arayüzü, tools eval + dokümanlar.
