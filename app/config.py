@@ -30,6 +30,11 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _bool(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    return default if v is None else v.strip().lower() not in ("0", "false", "off", "no", "")
+
+
 @dataclass
 class Settings:
     # OpenAI uyumlu model sunucusu (Ollama: http://localhost:11434/v1, vLLM: http://localhost:8000/v1)
@@ -39,6 +44,11 @@ class Settings:
     llm_api_key: str = field(default_factory=lambda: os.environ.get("LLM_API_KEY", "none"))
     llm_timeout: int = field(default_factory=lambda: _int("LLM_TIMEOUT", 300))
     llm_temperature: float = field(default_factory=lambda: float(os.environ.get("LLM_TEMPERATURE", "0.3")))
+    # Ollama bağlam penceresi (token). Varsayılanı küçüktür; araç tanımları + system prompt sığmazsa sessizce kesilir.
+    # 16384 ≈ 8B modelde ~2,4 GB KV cache. 0 = Ollama varsayılanı.
+    llm_num_ctx: int = field(default_factory=lambda: _int("LLM_NUM_CTX", 16384))
+    # Virgülle ayrılmış kapatılacak araçlar, örn. "analyze_image,kb_add_file"
+    tools_disabled: str = field(default_factory=lambda: os.environ.get("TOOLS_DISABLED", ""))
     # Paylaşımlı GPU: aynı anda en fazla bu kadar model çağrısı
     llm_max_concurrency: int = field(default_factory=lambda: _int("LLM_MAX_CONCURRENCY", 1))
 
@@ -56,6 +66,32 @@ class Settings:
     # Web araması: SEARXNG_URL verilirse SearXNG, yoksa DuckDuckGo HTML
     searxng_url: str = field(default_factory=lambda: os.environ.get("SEARXNG_URL", ""))
     http_timeout: int = field(default_factory=lambda: _int("HTTP_TIMEOUT", 20))
+
+    # ---- depolama / çalışma alanı ----
+    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("DATA_DIR", str(ROOT / "data"))))
+
+    # ---- kod sandbox'ı ----
+    sandbox_backend: str = field(default_factory=lambda: os.environ.get("SANDBOX_BACKEND", "docker").lower())
+    sandbox_image: str = field(default_factory=lambda: os.environ.get("SANDBOX_IMAGE", "ai-harness-sandbox:latest"))
+    sandbox_memory: str = field(default_factory=lambda: os.environ.get("SANDBOX_MEMORY", "1g"))
+    sandbox_cpus: float = field(default_factory=lambda: float(os.environ.get("SANDBOX_CPUS", "1")))
+    sandbox_timeout: int = field(default_factory=lambda: _int("SANDBOX_TIMEOUT", 60))
+
+    # ---- hafıza / bilgi bankası / görsel ----
+    memory_enabled: bool = field(default_factory=lambda: _bool("MEMORY_ENABLED", True))
+    embed_model: str = field(default_factory=lambda: os.environ.get("EMBED_MODEL", "bge-m3:latest"))
+    kb_enabled: bool = field(default_factory=lambda: _bool("KB_ENABLED", True))
+    vision_model: str = field(default_factory=lambda: os.environ.get("VISION_MODEL", ""))
+    skills_dir: Path = field(default_factory=lambda: Path(os.environ.get("SKILLS_DIR", str(ROOT / "skills"))))
+    mcp_config: Path = field(default_factory=lambda: Path(os.environ.get("MCP_CONFIG", str(ROOT / "config" / "mcp.json"))))
+
+    # ---- bağlam yönetimi ----
+    context_max_tokens: int = field(default_factory=lambda: _int("CONTEXT_MAX_TOKENS", 12000))
+    context_keep_recent: int = field(default_factory=lambda: _int("CONTEXT_KEEP_RECENT", 6))
+
+    # ---- erişim ----
+    # "kullanici:anahtar,kullanici2:anahtar2" — boşsa yetkilendirme yok (sadece 127.0.0.1'de çalıştır)
+    api_keys: str = field(default_factory=lambda: os.environ.get("API_KEYS", ""))
 
     host: str = field(default_factory=lambda: os.environ.get("HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: _int("PORT", 8790))

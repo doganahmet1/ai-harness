@@ -8,12 +8,14 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncIterator
 from zoneinfo import ZoneInfo
 
 from .config import Settings, settings as default_settings
 from .llm import LLMClient, strip_thinking
+from .router import decide_think
 from .tools import ToolRegistry, default_registry
+from .tools.base import ToolContext
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
 # Güncel bilgi gerektiren soru işaretleri. Küçük modeller bunları ezberden cevaplamaya meyilli.
@@ -114,67 +116,134 @@ class AgentResult:
     duration_s: float = 0.0
     usage: dict[str, float] = field(default_factory=dict)
     stopped_reason: str = "final"
+    events: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return self.__dict__.copy()
+        d = self.__dict__.copy()
+        d.pop("events", None)
+        return d
+
+
+def _add_usage(usage: dict[str, float], msg: dict[str, Any]) -> None:
+    for k, v in (msg.get("_usage") or {}).items():
+        if isinstance(v, (int, float)):
+            usage[k] = round(usage.get(k, 0) + v, 3)
 
 
 class Agent:
-    def __init__(self, llm: LLMClient | None = None, tools: ToolRegistry | None = None, cfg: Settings | None = None):
+    """Araç kullanan sohbet ajanı.
+
+    run_stream() olay üretir (UI/SSE için); run() aynı döngüyü çalıştırıp sonucu toplar (eval/CLI için).
+    Olay tipleri: start, token, tool_call, tool_result, plan (araçlardan), compacted, final, error.
+    """
+
+    def __init__(self, llm: LLMClient | None = None, tools: ToolRegistry | None = None, cfg: Settings | None = None,
+                 compactor: Any = None):
         self.cfg = cfg or default_settings
         self.llm = llm or LLMClient(self.cfg)
         self.tools = tools if tools is not None else default_registry()
+        self.compactor = compactor  # context.Compactor (isteğe bağlı)
 
-    async def run(self, messages: list[dict[str, Any]]) -> AgentResult:
+    async def _call(self, convo, schemas, think, stream) -> AsyncIterator[dict[str, Any]]:
+        if stream:
+            async for ev in self.llm.chat_stream(convo, tools=schemas, think=think):
+                yield ev
+        else:
+            yield {"type": "message", "message": await self.llm.chat(convo, tools=schemas, think=think)}
+
+    async def run_stream(self, messages: list[dict[str, Any]], ctx: ToolContext | None = None,
+                         extra_system: list[str] | None = None, stream: bool = True) -> AsyncIterator[dict[str, Any]]:
         t0 = time.time()
+        ctx = ctx or ToolContext(cfg=self.cfg, llm=self.llm)
+        if ctx.llm is None:
+            ctx.llm = self.llm
+        if ctx.cfg is None:
+            ctx.cfg = self.cfg
         model_name = await self.llm.model()
-        convo: list[dict[str, Any]] = [{"role": "system", "content": render_system_prompt(self.cfg, self.tools, model_name)}]
-        convo += [dict(m) for m in messages if m.get("role") != "system"]
-        # Son kullanıcı mesajı güncel bilgi istiyorsa ve web araçları varsa aramayı hatırlat (sadece bu çağrının kopyasında)
+        system = render_system_prompt(self.cfg, self.tools, model_name)
+        for section in extra_system or []:
+            if section:
+                system += "\n\n" + section
+        history = [dict(m) for m in messages if m.get("role") != "system"]
+        if self.compactor is not None:
+            history, info = await self.compactor.maybe_compact(history, self.llm)
+            if info:
+                yield {"type": "compacted", **info}
+        convo: list[dict[str, Any]] = [{"role": "system", "content": system}] + history
+
+        last_user = next((m.get("content") or "" for m in reversed(history) if m.get("role") == "user"), "")
         if self.cfg.recency_nudge and self.tools.get("web_search") and convo[-1].get("role") == "user" \
                 and needs_fresh_info(convo[-1].get("content") or ""):
             convo[-1]["content"] = (convo[-1].get("content") or "") + RECENCY_NOTE
-        result = AgentResult(answer="", steps=0)
+        think = decide_think(self.cfg.llm_think, last_user)
+        yield {"type": "start", "model": model_name, "think": think, "tools": self.tools.names()}
+
         usage: dict[str, float] = {"prompt_tokens": 0, "completion_tokens": 0}
         schemas = self.tools.schemas() or None
+        tool_log: list[dict[str, Any]] = []
+        answer, steps, stopped = "", 0, "final"
 
         for step in range(1, self.cfg.agent_max_steps + 1):
-            result.steps = step
-            msg = await self.llm.chat(convo, tools=schemas)
-            for k, v in (msg.get("_usage") or {}).items():
-                if isinstance(v, (int, float)):
-                    usage[k] = round(usage.get(k, 0) + v, 3)
+            steps = step
+            msg: dict[str, Any] = {}
+            async for ev in self._call(convo, schemas, think, stream):
+                if ev["type"] == "message":
+                    msg = ev["message"]
+                elif ev["type"] == "token":
+                    yield {"type": "token", "text": ev["text"], "step": step}
+            _add_usage(usage, msg)
             calls = extract_tool_calls(msg)
             if not calls:
-                result.answer = strip_thinking(msg.get("content"))
+                answer = strip_thinking(msg.get("content"))
                 break
 
+            pre_text = strip_thinking(TOOL_CALL_TAG_RE.sub("", msg.get("content") or ""))
             convo.append({
-                "role": "assistant",
-                "content": strip_thinking(TOOL_CALL_TAG_RE.sub("", msg.get("content") or "")),
-                "tool_calls": [
-                    {"id": c["id"], "type": "function",
-                     "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
-                    for c in calls
-                ],
+                "role": "assistant", "content": pre_text,
+                "tool_calls": [{"id": c["id"], "type": "function",
+                                "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
+                               for c in calls],
             })
             for c in calls:
+                yield {"type": "tool_call", "id": c["id"], "name": c["name"], "args": c["args"], "step": step}
                 t1 = time.time()
-                out = await self.tools.run(c["name"], c["args"])
-                result.tool_calls.append({"step": step, "name": c["name"], "args": c["args"],
-                                          "output_preview": out[:300], "duration_s": round(time.time() - t1, 2)})
+                out = await self.tools.run(c["name"], c["args"], ctx)
+                dur = round(time.time() - t1, 2)
+                entry = {"step": step, "name": c["name"], "args": c["args"], "output_preview": out[:300], "duration_s": dur}
+                tool_log.append(entry)
+                yield {"type": "tool_result", "id": c["id"], "name": c["name"], "output_preview": out[:500],
+                       "duration_s": dur, "error": out.startswith("HATA")}
+                while ctx.events:
+                    yield ctx.events.pop(0)
                 convo.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"],
                               "content": wrap_tool_output(c["name"], out, self.cfg.tool_output_max_chars)})
         else:
-            # Adım sınırı doldu: araçsız son bir özet cevabı iste
-            result.stopped_reason = "max_steps"
-            convo.append({"role": "user", "content": "Adım sınırına ulaşıldı. Şu ana kadar bulduklarınla en iyi cevabı ver; eksik kalanı açıkça belirt."})
-            msg = await self.llm.chat(convo, tools=None)
-            for k, v in (msg.get("_usage") or {}).items():
-                if isinstance(v, (int, float)):
-                    usage[k] = round(usage.get(k, 0) + v, 3)
-            result.answer = strip_thinking(msg.get("content"))
+            stopped = "max_steps"
+            convo.append({"role": "user", "content": "Adım sınırına ulaşıldı. Şu ana kadar bulduklarınla en iyi cevabı ver; "
+                                                     "eksik kalanı açıkça belirt."})
+            msg = {}
+            async for ev in self._call(convo, None, think, stream):
+                if ev["type"] == "message":
+                    msg = ev["message"]
+                elif ev["type"] == "token":
+                    yield {"type": "token", "text": ev["text"], "step": steps + 1}
+            _add_usage(usage, msg)
+            answer = strip_thinking(msg.get("content"))
 
-        result.usage = usage
-        result.duration_s = round(time.time() - t0, 2)
+        yield {"type": "final", "answer": answer, "steps": steps, "stopped_reason": stopped, "usage": usage,
+               "tool_calls": tool_log, "duration_s": round(time.time() - t0, 2)}
+
+    async def run(self, messages: list[dict[str, Any]], ctx: ToolContext | None = None,
+                  extra_system: list[str] | None = None) -> AgentResult:
+        result = AgentResult(answer="", steps=0)
+        async for ev in self.run_stream(messages, ctx=ctx, extra_system=extra_system, stream=False):
+            if ev["type"] == "final":
+                result.answer = ev["answer"]
+                result.steps = ev["steps"]
+                result.stopped_reason = ev["stopped_reason"]
+                result.usage = ev["usage"]
+                result.tool_calls = ev["tool_calls"]
+                result.duration_s = ev["duration_s"]
+            elif ev["type"] != "token":
+                result.events.append(ev)
         return result

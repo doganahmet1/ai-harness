@@ -5,7 +5,7 @@ import asyncio
 import json
 import re
 import uuid
-from typing import Any
+from typing import Any, AsyncIterator
 
 import httpx
 
@@ -95,11 +95,12 @@ class LLMClient:
         tools: list[dict[str, Any]] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        think: bool | None = None,
     ) -> dict[str, Any]:
         """Tek model çağrısı. OpenAI biçiminde message döner; msg["_usage"] token + süre metrikleri."""
         temp = self.cfg.llm_temperature if temperature is None else temperature
         if self.is_ollama():
-            return await self._chat_ollama(messages, tools, temp, max_tokens)
+            return await self._chat_ollama(messages, tools, temp, max_tokens, think)
         return await self._chat_openai(messages, tools, temp, max_tokens)
 
     async def _post(self, url: str, payload: dict[str, Any], base: str | None = None) -> httpx.Response:
@@ -154,17 +155,20 @@ class LLMClient:
             out.append(n)
         return out
 
-    async def _chat_ollama(self, messages, tools, temp, max_tokens) -> dict[str, Any]:
+    async def _chat_ollama(self, messages, tools, temp, max_tokens, think=None) -> dict[str, Any]:
         root = self.cfg.llm_base_url.rstrip("/").removesuffix("/v1")
         options: dict[str, Any] = {"temperature": temp}
         if max_tokens:
             options["num_predict"] = max_tokens
+        if self.cfg.llm_num_ctx > 0:
+            options["num_ctx"] = self.cfg.llm_num_ctx
         payload: dict[str, Any] = {"model": await self.model(), "messages": self.to_ollama_messages(messages),
                                    "stream": False, "options": options}
         if tools:
             payload["tools"] = tools
-        if self.cfg.llm_think in ("on", "off"):
-            payload["think"] = self.cfg.llm_think == "on"
+        flag = self._think_flag(think)
+        if flag is not None:
+            payload["think"] = flag
         r = await self._post("/api/chat", payload, base=root)
         if r.status_code == 400 and "think" in payload and "think" in r.text.lower():
             payload.pop("think")  # model düşünmeyi desteklemiyor: parametresiz tekrar dene
@@ -192,3 +196,180 @@ class LLMClient:
             "gen_s": round((data.get("eval_duration", 0) or 0) / ns, 3),
         }
         return msg
+
+    # ------------------------------------------------------------------ streaming
+    async def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        think: bool | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Akışlı model çağrısı. Olaylar:
+          {"type": "token", "text"}      cevap metni parçası
+          {"type": "thinking", "text"}   düşünme parçası (gösterilmez, sayılır)
+          {"type": "message", "message"} en sonda, chat() ile aynı biçimde tam mesaj
+        """
+        temp = self.cfg.llm_temperature if temperature is None else temperature
+        gen = (self._stream_ollama(messages, tools, temp, max_tokens, think) if self.is_ollama()
+               else self._stream_openai(messages, tools, temp, max_tokens))
+        async for ev in gen:
+            yield ev
+
+    def _think_flag(self, think: bool | None) -> bool | None:
+        if think is not None:
+            return think
+        if self.cfg.llm_think in ("on", "off"):
+            return self.cfg.llm_think == "on"
+        return None
+
+    async def _stream_ollama(self, messages, tools, temp, max_tokens, think) -> AsyncIterator[dict[str, Any]]:
+        root = self.cfg.llm_base_url.rstrip("/").removesuffix("/v1")
+        options: dict[str, Any] = {"temperature": temp}
+        if max_tokens:
+            options["num_predict"] = max_tokens
+        if self.cfg.llm_num_ctx > 0:
+            options["num_ctx"] = self.cfg.llm_num_ctx
+        payload: dict[str, Any] = {"model": await self.model(), "messages": self.to_ollama_messages(messages),
+                                   "stream": True, "options": options}
+        if tools:
+            payload["tools"] = tools
+        flag = self._think_flag(think)
+        if flag is not None:
+            payload["think"] = flag
+
+        content, thinking, calls, final = [], [], [], {}
+        async with self._sem:
+            for attempt in range(2):
+                async with httpx.AsyncClient(timeout=self.cfg.llm_timeout, transport=self._transport) as c:
+                    try:
+                        async with c.stream("POST", f"{root}/api/chat", json=payload) as r:
+                            if r.status_code >= 400:
+                                body = (await r.aread()).decode("utf-8", "replace")
+                                if attempt == 0 and r.status_code == 400 and "think" in payload and "think" in body.lower():
+                                    payload.pop("think")
+                                    continue
+                                raise LLMError(f"Ollama {r.status_code}: {body[:500]}")
+                            async for line in r.aiter_lines():
+                                if not line.strip():
+                                    continue
+                                data = json.loads(line)
+                                if data.get("error"):
+                                    raise LLMError(f"Ollama: {data['error']}")
+                                m = data.get("message") or {}
+                                if m.get("thinking"):
+                                    thinking.append(m["thinking"])
+                                    yield {"type": "thinking", "text": m["thinking"]}
+                                if m.get("content"):
+                                    content.append(m["content"])
+                                    yield {"type": "token", "text": m["content"]}
+                                if m.get("tool_calls"):
+                                    calls.extend(m["tool_calls"])
+                                if data.get("done"):
+                                    final = data
+                    except httpx.HTTPError as e:
+                        raise LLMError(f"Model sunucusuna ulaşılamadı: {type(e).__name__} {e}") from e
+                break
+
+        msg: dict[str, Any] = {"role": "assistant", "content": "".join(content)}
+        if thinking:
+            msg["reasoning"] = "".join(thinking)
+        if calls:
+            msg["tool_calls"] = [
+                {"id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                 "function": {"name": tc.get("function", {}).get("name", ""),
+                              "arguments": json.dumps(tc.get("function", {}).get("arguments") or {}, ensure_ascii=False)}}
+                for tc in calls
+            ]
+        ns = 1e9
+        msg["_usage"] = {
+            "prompt_tokens": final.get("prompt_eval_count", 0) or 0,
+            "completion_tokens": final.get("eval_count", 0) or 0,
+            "load_s": round((final.get("load_duration", 0) or 0) / ns, 3),
+            "prompt_s": round((final.get("prompt_eval_duration", 0) or 0) / ns, 3),
+            "gen_s": round((final.get("eval_duration", 0) or 0) / ns, 3),
+        }
+        yield {"type": "message", "message": msg}
+
+    async def _stream_openai(self, messages, tools, temp, max_tokens) -> AsyncIterator[dict[str, Any]]:
+        payload: dict[str, Any] = {"model": await self.model(), "messages": messages, "temperature": temp,
+                                   "stream": True, "stream_options": {"include_usage": True}}
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
+        content: list[str] = []
+        calls: dict[int, dict[str, Any]] = {}
+        usage: dict[str, Any] = {}
+        think = ThinkFilter()
+        async with self._sem:
+            async with self._client() as c:
+                try:
+                    async with c.stream("POST", "/chat/completions", json=payload) as r:
+                        if r.status_code >= 400:
+                            body = (await r.aread()).decode("utf-8", "replace")
+                            raise LLMError(f"Model sunucusu {r.status_code}: {body[:500]}")
+                        async for line in r.aiter_lines():
+                            line = line.strip()
+                            if not line.startswith("data:"):
+                                continue
+                            data_s = line[5:].strip()
+                            if data_s == "[DONE]":
+                                break
+                            data = json.loads(data_s)
+                            if data.get("usage"):
+                                usage = data["usage"]
+                            for ch in data.get("choices") or []:
+                                delta = ch.get("delta") or {}
+                                if delta.get("content"):
+                                    content.append(delta["content"])
+                                    visible = think.feed(delta["content"])
+                                    if visible:
+                                        yield {"type": "token", "text": visible}
+                                for tc in delta.get("tool_calls") or []:
+                                    slot = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                                    slot["id"] = tc.get("id") or slot["id"]
+                                    fn = tc.get("function") or {}
+                                    slot["name"] += fn.get("name") or ""
+                                    slot["arguments"] += fn.get("arguments") or ""
+                except httpx.HTTPError as e:
+                    raise LLMError(f"Model sunucusuna ulaşılamadı: {type(e).__name__} {e}") from e
+        msg: dict[str, Any] = {"role": "assistant", "content": "".join(content), "_usage": usage}
+        if calls:
+            msg["tool_calls"] = [{"id": s["id"] or f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                                  "function": {"name": s["name"], "arguments": s["arguments"] or "{}"}}
+                                 for _, s in sorted(calls.items())]
+        yield {"type": "message", "message": msg}
+
+
+class ThinkFilter:
+    """Akan metinden <think>...</think> bölümlerini ayıklar (etiket parçalara bölünse bile)."""
+
+    def __init__(self) -> None:
+        self.inside = False
+        self.buf = ""
+
+    def feed(self, text: str) -> str:
+        self.buf += text
+        out = []
+        while self.buf:
+            tag = "</think>" if self.inside else "<think>"
+            i = self.buf.find(tag)
+            if i == -1:
+                # etiketin başlangıcı olabilecek kuyruğu tut
+                keep = 0
+                for k in range(min(len(tag) - 1, len(self.buf)), 0, -1):
+                    if tag.startswith(self.buf[-k:]):
+                        keep = k
+                        break
+                chunk, self.buf = self.buf[:len(self.buf) - keep], self.buf[len(self.buf) - keep:]
+                if not self.inside:
+                    out.append(chunk)
+                break
+            if not self.inside:
+                out.append(self.buf[:i])
+            self.buf = self.buf[i + len(tag):]
+            self.inside = not self.inside
+        return "".join(out)

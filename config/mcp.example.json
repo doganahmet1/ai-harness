@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "ornek-dosya": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/ortak-dokumanlar"],
+      "env": {},
+      "enabled": false,
+      "timeout": 60
+    }
+  }
+}

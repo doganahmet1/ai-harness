@@ -104,6 +104,28 @@ async def web_search(query: str, max_results: int = 5) -> str:
     return "Arama sonuçları (özetler eksik olabilir; önemli bilgiler için web_fetch ile sayfayı aç):\n" + "\n".join(lines)
 
 
+def _pdf_text(data: bytes, url: str, max_chars: int) -> str:
+    try:
+        import io
+
+        from pypdf import PdfReader
+    except ImportError:
+        return "HATA: PDF okumak için pypdf kurulu değil"
+    if len(data) > 30 * 1024 * 1024:
+        return "HATA: PDF çok büyük (30 MB üstü)"
+    reader = PdfReader(io.BytesIO(data))
+    parts, total = [], 0
+    for i, page in enumerate(reader.pages, 1):
+        txt = (page.extract_text() or "").strip()
+        parts.append(f"--- Sayfa {i} ---\n{txt}")
+        total += len(txt)
+        if total > max_chars:
+            break
+    body = "\n".join(parts)
+    body = body[:max_chars] + ("\n...[kısaltıldı]" if len(body) > max_chars else "")
+    return f"PDF ({len(reader.pages)} sayfa)\nURL: {url}\n\n{body}"
+
+
 async def web_fetch(url: str, max_chars: int = 6000) -> str:
     if not _is_public_url(url):
         return "HATA: sadece herkese açık http(s) adresleri okunabilir."
@@ -115,6 +137,8 @@ async def web_fetch(url: str, max_chars: int = 6000) -> str:
     ctype = r.headers.get("content-type", "")
     if r.status_code >= 400:
         return f"HATA: HTTP {r.status_code}"
+    if "pdf" in ctype or str(r.url).lower().endswith(".pdf") or r.content[:5] == b"%PDF-":
+        return _pdf_text(r.content, str(r.url), max_chars)
     if "html" in ctype or r.text.lstrip().startswith("<"):
         title, text = html_to_text(r.text)
     elif "text" in ctype or "json" in ctype:
